@@ -7,7 +7,7 @@ A headless browser scraper that fetches daily investment fund prices from multip
 | Provider | Auth | Method |
 |---|---|---|
 | **Yahoo Finance** | None | Headless Chrome — price element detected before full page load (~2s per ticker) |
-| **OCBC Invest** | Username + password + push notification | Headless Chrome |
+| **OCBC Invest** | Username + password + push notification | Visible Chrome window, automation markers hidden — OCBC's Akamai bot protection answers headless browsers with "Access Denied" |
 | **Great Eastern** | SSO username + password + SMS OTP | Headless Chrome |
 | **Royal London** | Username + password + SMS OTP | Headless Chrome |
 
@@ -72,7 +72,7 @@ Providers run sequentially. SMS OTP codes are prompted interactively on the term
 
 ```
 --output=<dir>      Output directory (default: ~/Downloads)
---headed            Show browser windows (useful for debugging)
+--headed            Show browser windows (useful for debugging; OCBC always runs visible)
 --browser=firefox   Use Firefox instead of Chrome
 --otp-file          Read OTP codes from files instead of stdin:
                       Great Eastern → /tmp/ge-otp.txt

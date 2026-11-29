@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.apache.commons.io.FileUtils;
 import org.lolobored.quotedownloader.model.Quote;
 import org.lolobored.quotedownloader.model.config.Provider;
@@ -52,6 +53,11 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
   private static final String GREAT_EASTERN = "great eastern";
   private static final String OCBC_INVEST = "ocbc";
   private static final String ROYAL_LONDON = "royal london";
+
+  // Providers whose bot protection (OCBC: Akamai Bot Manager) answers headless/automated browsers
+  // with an "Access Denied" page. These run in a visible window with Chrome's automation markers
+  // hidden, regardless of --headed.
+  private static final Set<String> BOT_PROTECTED_PROVIDERS = Set.of(OCBC_INVEST);
 
   private static final int CHROME_BROWSER = 0;
   private static final int FIREFOX_BROWSER = 1;
@@ -152,7 +158,9 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
 
       final boolean finalHeaded = headed;
       activeDriver =
-          service.requiresWebDriver() ? createWebDriver(finalBrowserType, finalHeaded) : null;
+          service.requiresWebDriver()
+              ? createWebDriver(finalBrowserType, finalHeaded, isBotProtected(provider.getName()))
+              : null;
       try {
         List<Quote> providerQuotes = service.fetchQuotes(activeDriver, provider);
         quotes.addAll(providerQuotes);
@@ -195,25 +203,36 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
     };
   }
 
-  private WebDriver createWebDriver(int browserType, boolean headed) {
+  static boolean isBotProtected(String providerName) {
+    return BOT_PROTECTED_PROVIDERS.contains(providerName.toLowerCase());
+  }
+
+  static ChromeOptions chromeOptions(boolean headed, boolean botProtected) {
+    ChromeOptions opts = new ChromeOptions();
+    if (!headed && !botProtected) {
+      opts.addArguments("--headless=new");
+    }
+    opts.addArguments(
+        "--window-size=1280,900",
+        "--disable-popup-blocking",
+        "--disable-features=FedCm,FedCmWithoutWellKnownEnforcement",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--incognito");
+    if (botProtected) {
+      // No navigator.webdriver flag / "controlled by automated software" switch
+      opts.addArguments("--disable-blink-features=AutomationControlled");
+      opts.setExperimentalOption("excludeSwitches", List.of("enable-automation"));
+    }
+    return opts;
+  }
+
+  private WebDriver createWebDriver(int browserType, boolean headed, boolean botProtected) {
     return switch (browserType) {
-      case CHROME_BROWSER -> {
-        ChromeOptions opts = new ChromeOptions();
-        if (!headed) {
-          opts.addArguments("--headless=new");
-        }
-        opts.addArguments(
-            "--window-size=1280,900",
-            "--disable-popup-blocking",
-            "--disable-features=FedCm,FedCmWithoutWellKnownEnforcement",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--incognito");
-        yield new ChromeDriver(opts);
-      }
+      case CHROME_BROWSER -> new ChromeDriver(chromeOptions(headed, botProtected));
       case FIREFOX_BROWSER -> {
         FirefoxOptions opts = new FirefoxOptions();
-        if (!headed) {
+        if (!headed && !botProtected) {
           opts.addArguments("--headless");
         }
         yield new FirefoxDriver(opts);
