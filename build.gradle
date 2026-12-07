@@ -15,7 +15,7 @@ repositories {
 }
 
 lombok {
-  version("1.18.38")
+  version("1.18.48")
 }
 java {
   toolchain {
@@ -23,7 +23,13 @@ java {
   }
 }
 
+configurations {
+  // never resolved: only declares the google-java-format version so Dependabot can bump it
+  spotlessGoogleJavaFormat
+}
+
 dependencies {
+  spotlessGoogleJavaFormat 'com.google.googlejavaformat:google-java-format:2.0.0'
   implementation group: 'org.springframework.boot', name: 'spring-boot-starter', version: '4.2.0'
   implementation group: 'org.seleniumhq.selenium', name: 'selenium-java', version: '4.54.0'
   implementation group: 'org.apache.commons', name: 'commons-lang3', version: '3.22.0'
@@ -32,7 +38,7 @@ dependencies {
   implementation group: 'com.fasterxml.jackson.core', name: 'jackson-core', version: '2.23.0'
   implementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.23.0'
   implementation 'org.apache.poi:poi:6.0.0'
-  implementation 'org.apache.poi:poi-ooxml:5.5.1'
+  implementation 'org.apache.poi:poi-ooxml:6.0.0'
   testImplementation 'org.springframework.boot:spring-boot-starter-test:4.2.0'
 }
 
@@ -43,7 +49,7 @@ test {
 spotless {
   java {
     removeUnusedImports()
-    googleJavaFormat('1.36.1')
+    googleJavaFormat(configurations.spotlessGoogleJavaFormat.dependencies.first().version)
     target 'src/**/*.java'
   }
 }

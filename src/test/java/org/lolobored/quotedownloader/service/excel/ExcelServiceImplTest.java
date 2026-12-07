@@ -149,12 +149,11 @@ class ExcelServiceImplTest {
       Sheet hist = wb.getSheet(thisMonth);
       boolean hasDateMerge =
           hist.getMergedRegions().stream()
-              .anyMatch(
-                  r ->
-                      r.getFirstRow() == 1
-                          && r.getLastRow() == 2
-                          && r.getFirstColumn() == 0
-                          && r.getLastColumn() == 0);
+              .anyMatch(r ->
+                  r.getFirstRow() == 1
+                      && r.getLastRow() == 2
+                      && r.getFirstColumn() == 0
+                      && r.getLastColumn() == 0);
       assertThat(hasDateMerge).isTrue();
     }
   }
@@ -207,12 +206,11 @@ class ExcelServiceImplTest {
       Sheet hist = wb.getSheet(thisMonth);
       boolean hasProviderMerge =
           hist.getMergedRegions().stream()
-              .anyMatch(
-                  r ->
-                      r.getFirstRow() == 1
-                          && r.getLastRow() == 2
-                          && r.getFirstColumn() == 1
-                          && r.getLastColumn() == 1);
+              .anyMatch(r ->
+                  r.getFirstRow() == 1
+                      && r.getLastRow() == 2
+                      && r.getFirstColumn() == 1
+                      && r.getLastColumn() == 1);
       assertThat(hasProviderMerge).isTrue();
     }
   }

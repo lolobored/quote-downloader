@@ -257,22 +257,17 @@ public class ExcelServiceImpl implements ExcelService {
       fundIndex.put(p.getName(), fi);
     }
 
-    quotes.sort(
-        (a, b) -> {
-          int pa = providerIndex.getOrDefault(a.getProviderName(), Integer.MAX_VALUE);
-          int pb = providerIndex.getOrDefault(b.getProviderName(), Integer.MAX_VALUE);
-          if (pa != pb) return Integer.compare(pa, pb);
-          Map<String, Integer> fi = fundIndex.get(a.getProviderName());
-          int fa =
-              fi != null
-                  ? fi.getOrDefault(a.getTickerOrId(), Integer.MAX_VALUE)
-                  : Integer.MAX_VALUE;
-          int fb =
-              fi != null
-                  ? fi.getOrDefault(b.getTickerOrId(), Integer.MAX_VALUE)
-                  : Integer.MAX_VALUE;
-          return Integer.compare(fa, fb);
-        });
+    quotes.sort((a, b) -> {
+      int pa = providerIndex.getOrDefault(a.getProviderName(), Integer.MAX_VALUE);
+      int pb = providerIndex.getOrDefault(b.getProviderName(), Integer.MAX_VALUE);
+      if (pa != pb) return Integer.compare(pa, pb);
+      Map<String, Integer> fi = fundIndex.get(a.getProviderName());
+      int fa =
+          fi != null ? fi.getOrDefault(a.getTickerOrId(), Integer.MAX_VALUE) : Integer.MAX_VALUE;
+      int fb =
+          fi != null ? fi.getOrDefault(b.getTickerOrId(), Integer.MAX_VALUE) : Integer.MAX_VALUE;
+      return Integer.compare(fa, fb);
+    });
 
     return quotes;
   }

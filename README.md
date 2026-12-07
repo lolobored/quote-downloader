@@ -7,7 +7,7 @@ A headless browser scraper that fetches daily investment fund prices from multip
 | Provider | Auth | Method |
 |---|---|---|
 | **Yahoo Finance** | None | Headless Chrome — price element detected before full page load (~2s per ticker) |
-| **OCBC Invest** | Username + password + push notification | Visible Chrome window, automation markers hidden — OCBC's Akamai bot protection answers headless browsers with "Access Denied" |
+| **OCBC Invest** | Username + password + push notification | Headless Chrome with automation markers hidden and a regular Chrome user-agent — OCBC's Akamai bot protection answers the `HeadlessChrome` user-agent with "Access Denied" (see below) |
 | **Great Eastern** | SSO username + password + SMS OTP | Headless Chrome |
 | **Royal London** | Username + password + SMS OTP | Headless Chrome |
 
@@ -72,12 +72,16 @@ Providers run sequentially. SMS OTP codes are prompted interactively on the term
 
 ```
 --output=<dir>      Output directory (default: ~/Downloads)
---headed            Show browser windows (useful for debugging; OCBC always runs visible)
+--headed            Show browser windows (useful for debugging, or if OCBC blocks headless again)
 --browser=firefox   Use Firefox instead of Chrome
 --otp-file          Read OTP codes from files instead of stdin:
                       Great Eastern → /tmp/ge-otp.txt
                       Royal London  → /tmp/rl-otp.txt
 ```
+
+### OCBC and bot protection
+
+OCBC's Akamai bot protection answers the `HeadlessChrome` user-agent and automated browsers with an "Access Denied" page. With Chrome, OCBC runs headless with the automation markers hidden (`navigator.webdriver`, the "controlled by automated test software" switch) and a regular Chrome user-agent built from the installed Chrome's major version (read via `Google Chrome --version`). If that version can't be read, or with Firefox, OCBC falls back to a visible window. If OCBC starts blocking the headless browser again, run with `--headed`.
 
 ## Excel output
 

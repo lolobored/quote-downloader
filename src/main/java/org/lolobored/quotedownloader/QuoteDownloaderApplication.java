@@ -21,6 +21,7 @@ import org.lolobored.quotedownloader.service.scrapers.OCBCInvestService;
 import org.lolobored.quotedownloader.service.scrapers.QuoteProviderService;
 import org.lolobored.quotedownloader.service.scrapers.RoyalLondonService;
 import org.lolobored.quotedownloader.service.scrapers.YahooFinanceService;
+import org.lolobored.quotedownloader.utils.ChromeUserAgent;
 import org.openqa.selenium.OutputType;
 import org.openqa.selenium.TakesScreenshot;
 import org.openqa.selenium.WebDriver;
@@ -55,8 +56,9 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
   private static final String ROYAL_LONDON = "royal london";
 
   // Providers whose bot protection (OCBC: Akamai Bot Manager) answers headless/automated browsers
-  // with an "Access Denied" page. These run in a visible window with Chrome's automation markers
-  // hidden, regardless of --headed.
+  // with an "Access Denied" page. With Chrome they run headless with the automation markers hidden
+  // and a regular (non-"HeadlessChrome") user-agent; when the installed Chrome version can't be
+  // read to build that user-agent, or with Firefox, they run in a visible window instead.
   private static final Set<String> BOT_PROTECTED_PROVIDERS = Set.of(OCBC_INVEST);
 
   private static final int CHROME_BROWSER = 0;
@@ -71,10 +73,9 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
     var app = ctx.getBean(QuoteDownloaderApplication.class);
     Runtime.getRuntime()
         .addShutdownHook(
-            new Thread(
-                () -> {
-                  if (app.activeDriver != null) app.activeDriver.quit();
-                }));
+            new Thread(() -> {
+              if (app.activeDriver != null) app.activeDriver.quit();
+            }));
   }
 
   @Override
@@ -140,7 +141,20 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
       }
     }
 
+    String regularUserAgent = null;
+    if (browserType == CHROME_BROWSER
+        && !headed
+        && providers.stream().anyMatch(p -> p.isEnabled() && isBotProtected(p.getName()))) {
+      regularUserAgent = ChromeUserAgent.detect().orElse(null);
+      if (regularUserAgent == null) {
+        logger.warn(
+            "Could not read the installed Chrome version: bot-protected providers will run in a"
+                + " visible window");
+      }
+    }
+
     final int finalBrowserType = browserType;
+    final String finalUserAgent = regularUserAgent;
     final File finalScreenshotsDirectory = screenshotsDirectory;
     List<Quote> quotes = new ArrayList<>();
     List<String> failures = new ArrayList<>();
@@ -159,7 +173,8 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
       final boolean finalHeaded = headed;
       activeDriver =
           service.requiresWebDriver()
-              ? createWebDriver(finalBrowserType, finalHeaded, isBotProtected(provider.getName()))
+              ? createWebDriver(
+                  finalBrowserType, finalHeaded, isBotProtected(provider.getName()), finalUserAgent)
               : null;
       try {
         List<Quote> providerQuotes = service.fetchQuotes(activeDriver, provider);
@@ -207,9 +222,19 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
     return BOT_PROTECTED_PROVIDERS.contains(providerName.toLowerCase());
   }
 
-  static ChromeOptions chromeOptions(boolean headed, boolean botProtected) {
+  /**
+   * Bot-protected providers only run headless when a regular user-agent is available to replace the
+   * "HeadlessChrome" one.
+   */
+  static boolean runsHeadless(boolean headed, boolean botProtected, String regularUserAgent) {
+    return !headed && (!botProtected || regularUserAgent != null);
+  }
+
+  static ChromeOptions chromeOptions(
+      boolean headed, boolean botProtected, String regularUserAgent) {
     ChromeOptions opts = new ChromeOptions();
-    if (!headed && !botProtected) {
+    boolean headless = runsHeadless(headed, botProtected, regularUserAgent);
+    if (headless) {
       opts.addArguments("--headless=new");
     }
     opts.addArguments(
@@ -223,13 +248,18 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
       // No navigator.webdriver flag / "controlled by automated software" switch
       opts.addArguments("--disable-blink-features=AutomationControlled");
       opts.setExperimentalOption("excludeSwitches", List.of("enable-automation"));
+      if (headless) {
+        opts.addArguments("--user-agent=" + regularUserAgent);
+      }
     }
     return opts;
   }
 
-  private WebDriver createWebDriver(int browserType, boolean headed, boolean botProtected) {
+  private WebDriver createWebDriver(
+      int browserType, boolean headed, boolean botProtected, String regularUserAgent) {
     return switch (browserType) {
-      case CHROME_BROWSER -> new ChromeDriver(chromeOptions(headed, botProtected));
+      case CHROME_BROWSER ->
+          new ChromeDriver(chromeOptions(headed, botProtected, regularUserAgent));
       case FIREFOX_BROWSER -> {
         FirefoxOptions opts = new FirefoxOptions();
         if (!headed && !botProtected) {

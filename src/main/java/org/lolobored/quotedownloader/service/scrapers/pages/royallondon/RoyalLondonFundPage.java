@@ -82,15 +82,14 @@ public class RoyalLondonFundPage {
 
     // Poll directly for the fund rows via the same JS that will extract them — most reliable
     // since the "Please wait" cell persists in the DOM even after data loads.
-    wait.until(
-        d -> {
-          @SuppressWarnings("unchecked")
-          Map<String, Object> result =
-              (Map<String, Object>) ((JavascriptExecutor) d).executeScript(EXTRACT_INVESTMENTS_JS);
-          if (result == null) return false;
-          List<?> funds = (List<?>) result.get("funds");
-          return funds != null && !funds.isEmpty();
-        });
+    wait.until(d -> {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> result =
+          (Map<String, Object>) ((JavascriptExecutor) d).executeScript(EXTRACT_INVESTMENTS_JS);
+      if (result == null) return false;
+      List<?> funds = (List<?>) result.get("funds");
+      return funds != null && !funds.isEmpty();
+    });
     logger.info("Investments data ready");
   }
 
