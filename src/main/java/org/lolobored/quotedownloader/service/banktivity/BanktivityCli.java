@@ -1,0 +1,146 @@
+package org.lolobored.quotedownloader.service.banktivity;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.File;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.TimeUnit;
+import org.lolobored.quotedownloader.model.banktivity.ImportResult;
+import org.lolobored.quotedownloader.model.banktivity.Security;
+
+/**
+ * Runs banktivity-cli (github.com/david00769/banktivity-swift-mcp). Reads run with {@code
+ * BANKTIVITY_STORE_READ_ONLY=1}; the only write is {@code securities import-prices}, which the CLI
+ * refuses while Banktivity has the vault open.
+ */
+public class BanktivityCli {
+
+  static final String DEFAULT_CLI_NAME = "banktivity-cli";
+  private static final long TIMEOUT_SECONDS = 60;
+
+  /** Runs a command and returns its standard output. */
+  @FunctionalInterface
+  public interface CommandRunner {
+    String run(List<String> command, boolean readOnly) throws IOException;
+  }
+
+  private final ObjectMapper objectMapper = new ObjectMapper();
+  private final CommandRunner runner;
+  private final String cliPath;
+  private final String vaultPath;
+
+  public BanktivityCli(CommandRunner runner, String cliPath, String vaultPath) {
+    this.runner = runner;
+    this.cliPath = cliPath;
+    this.vaultPath = vaultPath != null && !vaultPath.isBlank() ? vaultPath : null;
+  }
+
+  /** A CLI running real processes; a null or blank path means the default location. */
+  public static BanktivityCli create(String cliPath, String vaultPath) {
+    return new BanktivityCli(
+        BanktivityCli::runProcess,
+        cliPath != null && !cliPath.isBlank() ? cliPath : defaultCliPath(),
+        vaultPath);
+  }
+
+  public List<Security> securities() {
+    List<Security> securities = new ArrayList<>();
+    for (JsonNode s : call(true, "securities", "list")) {
+      securities.add(
+          new Security(
+              s.path("symbol").asText(), s.path("name").asText(), s.path("currency").asText()));
+    }
+    return securities;
+  }
+
+  /** Imports one price per date; dates Banktivity already has a price for are skipped. */
+  public ImportResult importPrices(String symbol, Map<LocalDate, BigDecimal> prices) {
+    StringBuilder csv = new StringBuilder("date,close\n");
+    new TreeMap<>(prices)
+        .forEach((date, price) ->
+            csv.append(date)
+                .append(',')
+                .append(price.stripTrailingZeros().toPlainString())
+                .append('\n'));
+    Path file = null;
+    try {
+      file = Files.createTempFile("banktivity-prices-", ".csv");
+      Files.writeString(file, csv.toString());
+      JsonNode result =
+          call(false, "securities", "import-prices", "--symbol", symbol, "--file", file.toString());
+      return new ImportResult(result.path("imported").asInt(), result.path("skipped").asInt());
+    } catch (IOException e) {
+      throw new BanktivityException("could not write the price CSV: " + e.getMessage(), e);
+    } finally {
+      if (file != null) {
+        file.toFile().delete();
+      }
+    }
+  }
+
+  /** Whether the CLI refused a write because Banktivity has the vault open. */
+  public static boolean isVaultOpen(BanktivityException e) {
+    return e.getMessage() != null && e.getMessage().contains("currently open");
+  }
+
+  private JsonNode call(boolean readOnly, String... arguments) {
+    List<String> command = new ArrayList<>();
+    command.add(cliPath);
+    command.addAll(List.of(arguments));
+    if (vaultPath != null) {
+      command.add("--vault");
+      command.add(vaultPath);
+    }
+    command.add("--format");
+    command.add("compact");
+    try {
+      return objectMapper.readTree(runner.run(command, readOnly));
+    } catch (IOException e) {
+      throw new BanktivityException(
+          "banktivity-cli failed (" + String.join(" ", arguments) + "): " + e.getMessage(), e);
+    }
+  }
+
+  static String defaultCliPath() {
+    // launchd jobs don't have ~/.local/bin on their PATH, where the CLI is installed
+    File local = new File(System.getProperty("user.home"), ".local/bin/" + DEFAULT_CLI_NAME);
+    return local.canExecute() ? local.getAbsolutePath() : DEFAULT_CLI_NAME;
+  }
+
+  private static String runProcess(List<String> command, boolean readOnly) throws IOException {
+    ProcessBuilder builder = new ProcessBuilder(command);
+    if (readOnly) {
+      builder.environment().put("BANKTIVITY_STORE_READ_ONLY", "1");
+    }
+    File stderrFile = File.createTempFile("banktivity-cli", ".err");
+    builder.redirectError(stderrFile);
+    try {
+      Process process = builder.start();
+      String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+      if (!process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+        process.destroyForcibly();
+        throw new IOException("timed out after " + TIMEOUT_SECONDS + "s");
+      }
+      if (process.exitValue() != 0) {
+        String stderr = Files.readString(stderrFile.toPath()).trim();
+        throw new IOException(
+            "exit code " + process.exitValue() + ": " + (stderr.isEmpty() ? stdout : stderr));
+      }
+      return stdout;
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException("interrupted", e);
+    } finally {
+      stderrFile.delete();
+    }
+  }
+}
