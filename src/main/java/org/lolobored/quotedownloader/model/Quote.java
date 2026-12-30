@@ -13,6 +13,9 @@ public class Quote {
   private String currency;
   private LocalDate date;
 
+  /** Banktivity security this price goes to; null when the fund has no banktivitySymbol. */
+  private String banktivitySymbol;
+
   public Quote(String name, String tickerOrId, BigDecimal price, String currency, LocalDate date) {
     this.name = name;
     this.tickerOrId = tickerOrId;

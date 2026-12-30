@@ -20,4 +20,10 @@ public class Fund {
   private String fundName;
 
   private String currency = "SGD";
+
+  /**
+   * Symbol of the matching security in Banktivity (case-insensitive). Prices of funds without one
+   * are not written to Banktivity.
+   */
+  private String banktivitySymbol;
 }
