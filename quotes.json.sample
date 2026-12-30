@@ -2,10 +2,10 @@
   {
     "name": "yahoo",
     "funds": [
-      {"fundId": "D05.SI", "fundName": "DBS Group Holdings", "currency": "SGD"},
-      {"fundId": "O39.SI", "fundName": "OCBC Bank", "currency": "SGD"},
-      {"fundId": "Z74.SI", "fundName": "Singtel", "currency": "SGD"},
-      {"fundId": "U11.SI", "fundName": "UOB Bank", "currency": "SGD"}
+      {"fundId": "D05.SI", "fundName": "DBS Group Holdings", "currency": "SGD", "banktivitySymbol": "d05.si"},
+      {"fundId": "O39.SI", "fundName": "OCBC Bank", "currency": "SGD", "banktivitySymbol": "o39.si"},
+      {"fundId": "Z74.SI", "fundName": "Singtel", "currency": "SGD", "banktivitySymbol": "z74.si"},
+      {"fundId": "U11.SI", "fundName": "UOB Bank", "currency": "SGD", "banktivitySymbol": "u11.si"}
     ]
   },
   {

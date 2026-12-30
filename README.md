@@ -1,6 +1,6 @@
 # quote-downloader
 
-A headless browser scraper that fetches daily investment fund prices from multiple financial portals and writes them to a single Excel workbook. Built for personal use with [Banktivity](https://www.banktivity.com/).
+A headless browser scraper that fetches daily investment fund prices from multiple financial portals and writes them into [Banktivity](https://www.banktivity.com/)'s price history through [banktivity-cli](https://github.com/david00769/banktivity-swift-mcp). Built for personal use.
 
 ## Supported providers
 
@@ -19,6 +19,7 @@ Credentials are fetched from [Bitwarden](https://bitwarden.com/) at runtime — 
 - [Bitwarden CLI](https://bitwarden.com/help/cli/) (`brew install bitwarden-cli`)
 - [GitHub CLI](https://cli.github.com/) for auto-update (`brew install gh`)
 - Google Chrome (for headless scraping of browser-based providers)
+- [banktivity-cli](https://github.com/david00769/banktivity-swift-mcp), installed in `~/.local/bin` (or on the `PATH`) — writes the prices into Banktivity
 
 ## Configuration
 
@@ -30,7 +31,7 @@ Create a `quotes.json` file (not committed — keep it private). See `quotes.jso
     "name": "yahoo",
     "enabled": true,
     "funds": [
-      { "fundId": "D05.SI", "fundName": "DBS Group Holdings", "currency": "SGD" }
+      { "fundId": "D05.SI", "fundName": "DBS Group Holdings", "currency": "SGD", "banktivitySymbol": "d05.si" }
     ]
   },
   {
@@ -46,7 +47,8 @@ Create a `quotes.json` file (not committed — keep it private). See `quotes.jso
         "portfolioName": "0123456789",
         "fundId": "GreatLink Multi-Sector Income Fund",
         "fundName": "GreatLink Multi-Sector Income Fund",
-        "currency": "SGD"
+        "currency": "SGD",
+        "banktivitySymbol": "glmsif"
       }
     ]
   }
@@ -59,6 +61,7 @@ Fields:
 - `waitTime` — Selenium wait timeout in seconds (default 120; increase for slow portals)
 - `portfolioName` — policy or portfolio identifier used to navigate to the right page
 - `fundId` — Yahoo: the ticker (e.g. `D05.SI`); other providers: substring of the fund name as shown on the portal (used to match rows)
+- `banktivitySymbol` — symbol of the fund's security in Banktivity (case-insensitive). Funds without one are scraped but not written to Banktivity. Checked against Banktivity at startup, before any login: an unknown symbol stops the run and the error lists Banktivity's symbols. A `currency` different from the security's is a warning
 - `otpSender` — sender of the provider's OTP SMS as shown in the macOS Messages app (e.g. `GE-LIFE` for Great Eastern); used by `--otp-messages`
 - `otpKeyword` — optional text the OTP SMS contains (case-insensitive), e.g. `one-time security code`. Only messages containing it are used. Needed when other messages share the sender — in Singapore, SMS from unregistered overseas senders such as Royal London all arrive as `Likely-SCAM`
 
@@ -72,13 +75,16 @@ download-quotes
 
 On each run the script checks GitHub for a newer release (needs `gh`): it downloads the new jar, removes the old one, updates itself and restarts. On the very first run it downloads the jar the same way. It then unlocks Bitwarden (the session is cached in `~/.bw_session`) and runs the jar with `--otp-messages`, so SMS OTP codes are read from the Messages app (see below) and only asked on the terminal if none arrives. Any extra arguments are passed through to the jar.
 
-Providers run sequentially. The output Excel file is written to `~/Downloads/quotes.xlsx`.
+Providers run sequentially, then the prices are written into Banktivity (see [Banktivity price sync](#banktivity-price-sync)).
 
 ### Options
 
 ```
 --json=<file>       Config file (mandatory; the script passes quotes.json next to it)
---output=<dir>      Output directory (default: ~/Downloads)
+--banktivity-cli=<path>   Path to banktivity-cli (default: ~/.local/bin/banktivity-cli
+                          if it exists, otherwise banktivity-cli on the PATH)
+--banktivity-vault=<path> Banktivity .bank8 vault (default: the CLI's choice —
+                          BANKTIVITY_FILE_PATH, or the single Banktivity 10 vault)
 --screenshots=<dir> Where to save a screenshot when a provider fails (default: ~/Downloads)
 --headed            Show browser windows (useful for debugging, or if OCBC blocks headless again)
 --browser=<name>    firefox or safari instead of Chrome
@@ -106,27 +112,17 @@ The database is opened read-only, only messages from `otpSender` are queried, an
 
 OCBC's Akamai bot protection answers the `HeadlessChrome` user-agent and automated browsers with an "Access Denied" page. With Chrome, OCBC runs headless with the automation markers hidden (`navigator.webdriver`, the "controlled by automated test software" switch) and a regular Chrome user-agent built from the installed Chrome's major version (read via `Google Chrome --version`). If that version can't be read, or with Firefox, OCBC falls back to a visible window. If OCBC starts blocking the headless browser again, run with `--headed`.
 
-## Excel output
+## Banktivity price sync
 
-`quotes.xlsx` contains one sheet per calendar month (`yyyy-MM`), never pruned. Each daily run inserts a new block of rows **at the top** so the latest data is always visible first:
+After scraping, each price is added to the price history of its fund's Banktivity security (`banktivitySymbol`), dated the day of the run — one `banktivity-cli securities import-prices` call per security.
 
-| Date | Provider | Fund Name | Ticker | Price | Currency |
-|---|---|---|---|---|---|
-| 2026-05-11 | yahoo | DBS Group Holdings | D05.SI | 39.10 | SGD |
-| 2026-05-11 | yahoo | OCBC Bank | O39.SI | 15.50 | SGD |
-| 2026-05-11 | great eastern | GreatLink Multi-Sector Income | GEV001 | 0.8901 | SGD |
-| 2026-05-01 | yahoo | DBS Group Holdings | D05.SI | 38.50 | SGD |
-| 2026-05-01 | great eastern | GreatLink Multi-Sector Income | GEV001 | 0.8750 | SGD |
+- **Existing prices are never changed.** A date that already has a price in Banktivity is skipped, so running several times a day is safe; a wrong price has to be fixed in Banktivity.
+- **Banktivity must be closed** for the write — the CLI refuses otherwise, to avoid corrupting the vault. If it is open, the run asks: `Banktivity is open — quit it and press Enter to sync prices, or type s to skip:`. Press Enter once Banktivity is closed to retry.
+- **Nothing is lost.** Prices that can't be written — skipped, Banktivity still open with no terminal to answer (e.g. under launchd), or a CLI error — are kept in `pending-prices.json` next to `quotes.json` and written first on the next run, even if every provider fails then. The file is deleted once empty; an unreadable one is moved to `pending-prices.json.corrupt`.
 
-Visual structure within each sheet:
+The run ends with a summary: prices imported, already in Banktivity, left pending, and funds without a `banktivitySymbol`.
 
-- **Provider column** — consecutive rows sharing the same provider are merged into one cell, centred and highlighted in light blue
-- **Provider separator** — a thin horizontal line between provider groups within the same day
-- **Day separator** — a medium horizontal line between each day's block and the one below it
-- **Price colour** — green background when the price is up vs the previous day, red when down; on the first run of a new month the previous month's sheet is used for comparison so colours are never lost at month boundaries
-- **Autofilter** on all columns — slice by provider, fund, or date range directly in Excel
-
-Each new month's sheet is created as the **leftmost tab** so the current month is always immediately visible. Running multiple times on the same day **updates** the existing rows rather than adding duplicates. Funds added or removed from the config simply appear or stop appearing in future runs.
+Prices written this way go into the Mac's vault; check that Banktivity's sync carries them to your other devices.
 
 ## Building from source
 

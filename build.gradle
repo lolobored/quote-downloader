@@ -37,8 +37,6 @@ dependencies {
   implementation group: 'io.github.bonigarcia', name: 'webdrivermanager', version: '6.4.1'
   implementation group: 'com.fasterxml.jackson.core', name: 'jackson-core', version: '2.23.1'
   implementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.23.1'
-  implementation 'org.apache.poi:poi:6.0.1'
-  implementation 'org.apache.poi:poi-ooxml:6.0.1'
   implementation 'org.xerial:sqlite-jdbc:3.55.0.0'
   testImplementation 'org.springframework.boot:spring-boot-starter-test:4.2.1'
 }

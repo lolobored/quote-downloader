@@ -3,7 +3,9 @@ package org.lolobored.quotedownloader;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.bonigarcia.wdm.WebDriverManager;
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -14,9 +16,12 @@ import java.util.List;
 import java.util.Set;
 import org.apache.commons.io.FileUtils;
 import org.lolobored.quotedownloader.model.Quote;
+import org.lolobored.quotedownloader.model.banktivity.SyncSummary;
 import org.lolobored.quotedownloader.model.config.Provider;
+import org.lolobored.quotedownloader.service.banktivity.BanktivityCli;
+import org.lolobored.quotedownloader.service.banktivity.PendingPrices;
+import org.lolobored.quotedownloader.service.banktivity.PriceSyncService;
 import org.lolobored.quotedownloader.service.bitwarden.BitwardenService;
-import org.lolobored.quotedownloader.service.excel.ExcelService;
 import org.lolobored.quotedownloader.service.otp.MessagesOtpReader;
 import org.lolobored.quotedownloader.service.scrapers.GreatEasternService;
 import org.lolobored.quotedownloader.service.scrapers.OCBCInvestService;
@@ -49,7 +54,6 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
   @Autowired private OCBCInvestService ocbcInvestService;
   @Autowired private RoyalLondonService royalLondonService;
   @Autowired private BitwardenService bitwardenService;
-  @Autowired private ExcelService excelService;
   @Autowired private org.lolobored.quotedownloader.service.otp.OtpGate otpGate;
 
   private static final String YAHOO = "yahoo";
@@ -94,10 +98,6 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
       System.exit(-1);
     }
 
-    File outputDirectory =
-        args.containsOption("output")
-            ? new File(args.getOptionValues("output").get(0))
-            : new File(System.getProperty("user.home"), "Downloads");
     File screenshotsDirectory =
         args.containsOption("screenshots")
             ? new File(args.getOptionValues("screenshots").get(0))
@@ -138,6 +138,16 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
     List<Provider> providers =
         objectMapper.readValue(
             Files.readString(Path.of(jsonFilePath)), new TypeReference<List<Provider>>() {});
+
+    // Checked before any login, so a wrong symbol doesn't cost a round of OTPs
+    Path pendingFile = Path.of(jsonFilePath).toAbsolutePath().resolveSibling("pending-prices.json");
+    PriceSyncService priceSync =
+        new PriceSyncService(
+            BanktivityCli.create(
+                optionValue(args, "banktivity-cli"), optionValue(args, "banktivity-vault")),
+            new PendingPrices(pendingFile),
+            new BufferedReader(new InputStreamReader(System.in)));
+    priceSync.validate(providers);
 
     boolean anyEnabledProviderUsesBitwarden =
         providers.stream()
@@ -189,6 +199,7 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
               : null;
       try {
         List<Quote> providerQuotes = service.fetchQuotes(activeDriver, provider);
+        PriceSyncService.linkSymbols(providerQuotes, provider);
         quotes.addAll(providerQuotes);
       } catch (Exception e) {
         if (activeDriver != null)
@@ -209,14 +220,25 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
       failures.forEach(f -> logger.error("║  ✗ {}", f));
       logger.error("╚══════════════════════════════════════╝");
     }
-    if (quotes.isEmpty() && !failures.isEmpty()) {
-      throw new RuntimeException("All providers failed — no quotes to write");
-    }
 
-    outputDirectory.mkdirs();
-    File outputFile = new File(outputDirectory, "quotes.xlsx");
-    excelService.writeQuotes(quotes, providers, outputFile);
-    logger.info("Wrote {} quotes to {}", quotes.size(), outputFile.getAbsolutePath());
+    // Runs even when every provider failed: prices pending from an earlier run still go in
+    SyncSummary summary = priceSync.sync(quotes);
+    logger.info(
+        "Banktivity: {} prices imported, {} already there, {} pending, {} funds without"
+            + " banktivitySymbol",
+        summary.imported(),
+        summary.alreadyThere(),
+        summary.pending(),
+        summary.notLinked());
+
+    if (quotes.isEmpty() && !failures.isEmpty()) {
+      throw new RuntimeException("All providers failed — no quotes fetched");
+    }
+  }
+
+  private static String optionValue(ApplicationArguments args, String name) {
+    List<String> values = args.getOptionValues(name);
+    return values == null || values.isEmpty() ? null : values.get(0);
   }
 
   private QuoteProviderService resolveService(String providerName) {
