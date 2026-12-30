@@ -12,8 +12,10 @@ uses for duplicate detection). With that, the Excel file has no purpose left and
 - A misconfigured symbol is caught at startup, before any login or OTP.
 - No price is lost when Banktivity can't be written (open, CLI error): it is retried next run.
 
-Non-goals: overwriting a price Banktivity already has for that date (the CLI skips existing dates;
-fixing a wrong price stays manual); creating securities; the price's valuation date as shown by a
+Changed since: a price Banktivity already has for that date is now replaced when it differs
+(`import-prices --update-existing`), so the last run of the day wins. It was a non-goal at first.
+
+Non-goals: creating securities; the price's valuation date as shown by a
 portal (prices keep the run date, as entered by hand today).
 
 Anti-goal: corrupting the vault. Writes only go through `securities import-prices`, which refuses

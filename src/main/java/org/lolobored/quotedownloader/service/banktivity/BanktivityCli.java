@@ -109,7 +109,7 @@ public class BanktivityCli {
     return securities;
   }
 
-  /** Imports one price per date; dates Banktivity already has a price for are skipped. */
+  /** Imports one price per date, replacing the price Banktivity has for a date if it differs. */
   public ImportResult importPrices(String symbol, Map<LocalDate, BigDecimal> prices) {
     StringBuilder csv = new StringBuilder("date,close\n");
     new TreeMap<>(prices)
@@ -123,8 +123,19 @@ public class BanktivityCli {
       file = Files.createTempFile("banktivity-prices-", ".csv");
       Files.writeString(file, csv.toString());
       JsonNode result =
-          call(false, "securities", "import-prices", "--symbol", symbol, "--file", file.toString());
-      return new ImportResult(result.path("imported").asInt(), result.path("skipped").asInt());
+          call(
+              false,
+              "securities",
+              "import-prices",
+              "--symbol",
+              symbol,
+              "--file",
+              file.toString(),
+              "--update-existing");
+      return new ImportResult(
+          result.path("imported").asInt(),
+          result.path("updated").asInt(),
+          result.path("skipped").asInt());
     } catch (IOException e) {
       throw new BanktivityException("could not write the price CSV: " + e.getMessage(), e);
     } finally {

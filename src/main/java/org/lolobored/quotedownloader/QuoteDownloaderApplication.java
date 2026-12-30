@@ -224,10 +224,11 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
     // Runs even when every provider failed: prices pending from an earlier run still go in
     SyncSummary summary = priceSync.sync(quotes);
     logger.info(
-        "Banktivity: {} prices imported, {} already there, {} pending, {} funds without"
-            + " banktivitySymbol",
+        "Banktivity: {} prices imported, {} updated, {} unchanged, {} pending, {} funds"
+            + " without banktivitySymbol",
         summary.imported(),
-        summary.alreadyThere(),
+        summary.updated(),
+        summary.unchanged(),
         summary.pending(),
         summary.notLinked());
 

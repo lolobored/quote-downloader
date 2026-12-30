@@ -1,6 +1,7 @@
 package org.lolobored.quotedownloader.model.banktivity;
 
 /**
- * Outcome of one price import: {@code skipped} prices were already in Banktivity for their date.
+ * Outcome of one price import: {@code imported} prices are new, {@code updated} ones replaced a
+ * different price for their date, {@code skipped} ones were already in Banktivity.
  */
-public record ImportResult(int imported, int skipped) {}
+public record ImportResult(int imported, int updated, int skipped) {}

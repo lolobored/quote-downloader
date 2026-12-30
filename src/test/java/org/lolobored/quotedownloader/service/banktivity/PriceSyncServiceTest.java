@@ -150,7 +150,19 @@ class PriceSyncServiceTest {
 
     assertThat(runner.symbols).containsExactly("d05.si", "rdfl");
     assertThat(runner.csvs.get(1)).isEqualTo("date,close\n2026-12-30,0.933\n");
-    assertThat(summary).isEqualTo(new SyncSummary(1, 1, 0, 0));
+    assertThat(summary).isEqualTo(new SyncSummary(1, 0, 1, 0, 0));
+  }
+
+  @Test
+  void countsPricesUpdatedSinceAnEarlierRun() {
+    runner.answers.add("{\"imported\":0,\"updated\":1,\"skipped\":0}");
+    runner.answers.add("{\"imported\":0,\"updated\":0,\"skipped\":1}");
+
+    SyncSummary summary =
+        service("").sync(List.of(quote("d05.si", "62.40"), quote("rdfl", "0.933")));
+
+    assertThat(summary).isEqualTo(new SyncSummary(0, 1, 1, 0, 0));
+    assertThat(pending.load()).isEmpty();
   }
 
   @Test
@@ -211,7 +223,7 @@ class PriceSyncServiceTest {
         service("").sync(List.of(quote("rdfl", "0.933"), quote("d05.si", "62.17")));
 
     assertThat(runner.symbols).containsExactly("rdfl", "d05.si");
-    assertThat(summary).isEqualTo(new SyncSummary(1, 0, 1, 0));
+    assertThat(summary).isEqualTo(new SyncSummary(1, 0, 0, 1, 0));
     assertThat(pending.load())
         .containsExactly(new PendingPrice("rdfl", DAY, new BigDecimal("0.933")));
   }
@@ -232,6 +244,6 @@ class PriceSyncServiceTest {
     SyncSummary summary = service("").sync(List.of(quote(null, "1.0")));
 
     assertThat(runner.symbols).isEmpty();
-    assertThat(summary).isEqualTo(new SyncSummary(0, 0, 0, 1));
+    assertThat(summary).isEqualTo(new SyncSummary(0, 0, 0, 0, 1));
   }
 }
