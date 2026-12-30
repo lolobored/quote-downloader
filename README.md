@@ -1,6 +1,6 @@
 # quote-downloader
 
-A headless browser scraper that fetches daily investment fund prices from multiple financial portals and writes them into [Banktivity](https://www.banktivity.com/)'s price history through [banktivity-cli](https://github.com/david00769/banktivity-swift-mcp). Built for personal use.
+A headless browser scraper that fetches daily investment fund prices from multiple financial portals and writes them into [Banktivity](https://www.banktivity.com/)'s price history through [banktivity-cli](https://github.com/lolobored/banktivity-swift-mcp). Built for personal use.
 
 ## Supported providers
 
@@ -19,7 +19,7 @@ Credentials are fetched from [Bitwarden](https://bitwarden.com/) at runtime — 
 - [Bitwarden CLI](https://bitwarden.com/help/cli/) (`brew install bitwarden-cli`)
 - [GitHub CLI](https://cli.github.com/) for auto-update (`brew install gh`)
 - Google Chrome (for headless scraping of browser-based providers)
-- [banktivity-cli](https://github.com/david00769/banktivity-swift-mcp), installed in `~/.local/bin` (or on the `PATH`) — writes the prices into Banktivity
+- [banktivity-cli](https://github.com/lolobored/banktivity-swift-mcp), installed in `~/.local/bin` (or on the `PATH`) — writes the prices into Banktivity. `download-quotes` installs the latest build into `~/.local/bin` on every run, or keeps the current one if that fails
 
 ## Configuration
 

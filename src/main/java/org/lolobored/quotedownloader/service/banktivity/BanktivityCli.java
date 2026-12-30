@@ -18,7 +18,7 @@ import org.lolobored.quotedownloader.model.banktivity.ImportResult;
 import org.lolobored.quotedownloader.model.banktivity.Security;
 
 /**
- * Runs banktivity-cli (github.com/david00769/banktivity-swift-mcp). Reads run with {@code
+ * Runs banktivity-cli (github.com/lolobored/banktivity-swift-mcp). Reads run with {@code
  * BANKTIVITY_STORE_READ_ONLY=1}; the only write is {@code securities import-prices}, which the CLI
  * refuses while Banktivity has the vault open.
  */
