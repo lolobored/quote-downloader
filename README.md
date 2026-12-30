@@ -83,8 +83,8 @@ Providers run sequentially, then the prices are written into Banktivity (see [Ba
 --json=<file>       Config file (mandatory; the script passes quotes.json next to it)
 --banktivity-cli=<path>   Path to banktivity-cli (default: ~/.local/bin/banktivity-cli
                           if it exists, otherwise banktivity-cli on the PATH)
---banktivity-vault=<path> Banktivity .bank8 vault (default: the CLI's choice —
-                          BANKTIVITY_FILE_PATH, or the single Banktivity 10 vault)
+--banktivity-vault=<path> Banktivity .bank8 vault (default: BANKTIVITY_FILE_PATH, or
+                          the Banktivity 10 vault if there is exactly one)
 --screenshots=<dir> Where to save a screenshot when a provider fails (default: ~/Downloads)
 --headed            Show browser windows (useful for debugging, or if OCBC blocks headless again)
 --browser=<name>    firefox or safari instead of Chrome

@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.lolobored.quotedownloader.model.banktivity.ImportResult;
 import org.lolobored.quotedownloader.model.banktivity.Security;
 
@@ -122,5 +123,39 @@ class BanktivityCliTest {
         .isTrue();
     assertThat(BanktivityCli.isVaultOpen(new BanktivityException("Security not found", null)))
         .isFalse();
+  }
+
+  @Test
+  void findsTheSingleBanktivity10Vault(@TempDir Path library) throws IOException {
+    Path vault = Files.createDirectories(library.resolve("9BD191BF/1.bank8"));
+    Files.createDirectories(vault.resolve("StoreContent"));
+    Files.createDirectories(library.resolve("empty-id"));
+
+    assertThat(BanktivityCli.resolveVaultPath(null, null, library)).isEqualTo(vault.toString());
+    assertThat(BanktivityCli.resolveVaultPath(" ", " ", library)).isEqualTo(vault.toString());
+  }
+
+  @Test
+  void configuredVaultWinsOverTheOneFound(@TempDir Path library) throws IOException {
+    Files.createDirectories(library.resolve("9BD191BF/1.bank8"));
+
+    assertThat(BanktivityCli.resolveVaultPath("/v/option.bank8", "/v/env.bank8", library))
+        .isEqualTo("/v/option.bank8");
+    assertThat(BanktivityCli.resolveVaultPath(null, "/v/env.bank8", library))
+        .isEqualTo("/v/env.bank8");
+  }
+
+  @Test
+  void neverGuessesBetweenSeveralVaults(@TempDir Path library) throws IOException {
+    Files.createDirectories(library.resolve("A/1.bank8"));
+    Files.createDirectories(library.resolve("B/1.bank8"));
+
+    assertThat(BanktivityCli.resolveVaultPath(null, null, library)).isNull();
+  }
+
+  @Test
+  void noVaultFoundLeavesTheChoiceToTheCli(@TempDir Path library) {
+    assertThat(BanktivityCli.resolveVaultPath(null, null, library)).isNull();
+    assertThat(BanktivityCli.resolveVaultPath(null, null, library.resolve("missing"))).isNull();
   }
 }

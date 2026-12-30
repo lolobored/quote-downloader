@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,8 +15,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.lolobored.quotedownloader.model.banktivity.ImportResult;
 import org.lolobored.quotedownloader.model.banktivity.Security;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Runs banktivity-cli (github.com/lolobored/banktivity-swift-mcp). Reads run with {@code
@@ -24,8 +28,18 @@ import org.lolobored.quotedownloader.model.banktivity.Security;
  */
 public class BanktivityCli {
 
+  private static final Logger logger = LoggerFactory.getLogger(BanktivityCli.class);
+
   static final String DEFAULT_CLI_NAME = "banktivity-cli";
+  private static final String VAULT_ENV = "BANKTIVITY_FILE_PATH";
   private static final long TIMEOUT_SECONDS = 60;
+
+  /** Where Banktivity 10 keeps its vaults, as {@code <vault id>/<n>.bank8}. */
+  private static final Path BANKTIVITY_10_LIBRARY =
+      Path.of(
+          System.getProperty("user.home"),
+          "Library/Group Containers/group.com.iggsoftware.banktivity.library",
+          "IGGFinance/production/Documents");
 
   /** Runs a command and returns its standard output. */
   @FunctionalInterface
@@ -49,7 +63,40 @@ public class BanktivityCli {
     return new BanktivityCli(
         BanktivityCli::runProcess,
         cliPath != null && !cliPath.isBlank() ? cliPath : defaultCliPath(),
-        vaultPath);
+        resolveVaultPath(vaultPath, System.getenv(VAULT_ENV), BANKTIVITY_10_LIBRARY));
+  }
+
+  /**
+   * The configured vault, else the environment's, else the one vault in the Banktivity 10 library.
+   * Not every banktivity-cli build looks there itself. Null, which leaves the CLI to report the
+   * missing vault, when there is none or several: prices must not go into a guessed vault.
+   */
+  static String resolveVaultPath(String configured, String fromEnvironment, Path library) {
+    if (configured != null && !configured.isBlank()) {
+      return configured;
+    }
+    if (fromEnvironment != null && !fromEnvironment.isBlank()) {
+      return fromEnvironment;
+    }
+    if (!Files.isDirectory(library)) {
+      return null;
+    }
+    List<String> vaults;
+    try (Stream<Path> paths = Files.walk(library, 2)) {
+      vaults =
+          paths
+              .filter(p -> p.getFileName().toString().endsWith(".bank8") && Files.isDirectory(p))
+              .map(Path::toString)
+              .sorted()
+              .toList();
+    } catch (IOException | UncheckedIOException e) {
+      logger.warn("Could not look for a Banktivity vault in {}: {}", library, e.getMessage());
+      return null;
+    }
+    if (vaults.size() > 1) {
+      logger.warn("Several Banktivity vaults found, pick one with --banktivity-vault: {}", vaults);
+    }
+    return vaults.size() == 1 ? vaults.get(0) : null;
   }
 
   public List<Security> securities() {
