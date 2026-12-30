@@ -117,7 +117,8 @@ public class PriceSyncService {
     }
 
     int imported = 0;
-    int alreadyThere = 0;
+    int updated = 0;
+    int unchanged = 0;
     boolean skipped = false;
     List<PendingPrice> stillPending = new ArrayList<>();
     for (Map.Entry<String, Map<LocalDate, BigDecimal>> entry : bySymbol.entrySet()) {
@@ -130,11 +131,13 @@ public class PriceSyncService {
         continue;
       }
       imported += attempt.result().imported();
-      alreadyThere += attempt.result().skipped();
+      updated += attempt.result().updated();
+      unchanged += attempt.result().skipped();
       logger.info(
-          "Banktivity [{}]: {} imported, {} already there",
+          "Banktivity [{}]: {} imported, {} updated, {} unchanged",
           symbol,
           attempt.result().imported(),
+          attempt.result().updated(),
           attempt.result().skipped());
     }
     pending.save(stillPending);
@@ -144,7 +147,7 @@ public class PriceSyncService {
           stillPending.size(),
           pending.file());
     }
-    return new SyncSummary(imported, alreadyThere, stillPending.size(), notLinked);
+    return new SyncSummary(imported, updated, unchanged, stillPending.size(), notLinked);
   }
 
   /** An import's result, or null with whether the user chose to skip the sync. */

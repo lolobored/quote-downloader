@@ -62,18 +62,21 @@ class BanktivityCliTest {
   @Test
   void importWritesDateCloseCsvAndParsesCounts() {
     FakeRunner runner = new FakeRunner();
-    runner.output = "{\"securitySymbol\":\"rdfl\",\"imported\":1,\"skipped\":1,\"totalPrices\":9}";
+    runner.output =
+        "{\"securitySymbol\":\"rdfl\",\"imported\":1,\"updated\":2,\"skipped\":3,"
+            + "\"totalPrices\":9}";
     Map<LocalDate, BigDecimal> prices = new LinkedHashMap<>();
     prices.put(LocalDate.of(2026, 12, 28), new BigDecimal("0.933000"));
     prices.put(LocalDate.of(2026, 12, 29), new BigDecimal("1.5E+1"));
 
     ImportResult result = new BanktivityCli(runner, "cli", null).importPrices("rdfl", prices);
 
-    assertThat(result).isEqualTo(new ImportResult(1, 1));
+    assertThat(result).isEqualTo(new ImportResult(1, 2, 3));
     assertThat(runner.csvSeen.get(0)).isEqualTo("date,close\n2026-12-28,0.933\n2026-12-29,15\n");
     List<String> command = runner.commands.get(0);
     assertThat(command.subList(0, 5))
         .containsExactly("cli", "securities", "import-prices", "--symbol", "rdfl");
+    assertThat(command).contains("--update-existing");
     assertThat(Files.exists(Path.of(command.get(command.indexOf("--file") + 1)))).isFalse();
   }
 
