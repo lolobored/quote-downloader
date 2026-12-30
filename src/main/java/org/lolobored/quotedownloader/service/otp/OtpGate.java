@@ -60,7 +60,12 @@ public class OtpGate {
     semaphore.acquire();
     try {
       if (messagesReader != null) {
-        if (smsSender == null || smsSender.isBlank()) {
+        if (!messagesReader.isReadable()) {
+          logger.warn(
+              "[{}] Cannot read the Messages database — grant Full Disk Access to your terminal"
+                  + " (System Settings → Privacy & Security → Full Disk Access)",
+              providerName);
+        } else if (smsSender == null || smsSender.isBlank()) {
           logger.warn(
               "[{}] No otpSender configured — cannot read the OTP from Messages", providerName);
         } else {

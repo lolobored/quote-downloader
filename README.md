@@ -15,7 +15,7 @@ Credentials are fetched from [Bitwarden](https://bitwarden.com/) at runtime — 
 
 ## Prerequisites
 
-- Java 17+ (via [SDKMAN](https://sdkman.io/): `sdk install java 17.0.15-amzn`)
+- Java 25 (via [SDKMAN](https://sdkman.io/): `sdk install java 25-amzn` — `download-quotes` runs the jar with `~/.sdkman/candidates/java/25-amzn`)
 - [Bitwarden CLI](https://bitwarden.com/help/cli/) (`brew install bitwarden-cli`)
 - [GitHub CLI](https://cli.github.com/) for auto-update (`brew install gh`)
 - Google Chrome (for headless scraping of browser-based providers)
@@ -37,6 +37,8 @@ Create a `quotes.json` file (not committed — keep it private). See `quotes.jso
     "name": "great eastern",
     "connectionUrl": "https://uip.greateasternlife.com/econnect-new/#/login",
     "bitwardenItemName": "sso-sgmob.greateasternlife.com",
+    "otpSender": "GE-LIFE",
+    "otpKeyword": "One-Time Password",
     "waitTime": 120,
     "enabled": true,
     "funds": [
@@ -56,42 +58,47 @@ Fields:
 - `bitwardenItemName` — Bitwarden item whose username/password will be used
 - `waitTime` — Selenium wait timeout in seconds (default 120; increase for slow portals)
 - `portfolioName` — policy or portfolio identifier used to navigate to the right page
-- `fundId` — substring of the fund name as shown on the portal (used to match rows)
+- `fundId` — Yahoo: the ticker (e.g. `D05.SI`); other providers: substring of the fund name as shown on the portal (used to match rows)
 - `otpSender` — sender of the provider's OTP SMS as shown in the macOS Messages app (e.g. `GE-LIFE` for Great Eastern); used by `--otp-messages`
 - `otpKeyword` — optional text the OTP SMS contains (case-insensitive), e.g. `one-time security code`. Only messages containing it are used. Needed when other messages share the sender — in Singapore, SMS from unregistered overseas senders such as Royal London all arrive as `Likely-SCAM`
 
 ## Running
 
-Place the jar and `quotes.json` in `~/.perso/banktivity/` alongside the `download-quotes` script, then:
+Put the `download-quotes` script and `quotes.json` in `~/.perso/banktivity/`, then:
 
 ```bash
 download-quotes
 ```
 
-Providers run sequentially. SMS OTP codes are prompted interactively on the terminal when needed, or read from the Messages app with `--otp-messages`. The output Excel file is written to `~/Downloads/quotes.xlsx`.
+On each run the script checks GitHub for a newer release (needs `gh`): it downloads the new jar, removes the old one, updates itself and restarts. On the very first run it downloads the jar the same way. It then unlocks Bitwarden (the session is cached in `~/.bw_session`) and runs the jar with `--otp-messages`, so SMS OTP codes are read from the Messages app (see below) and only asked on the terminal if none arrives. Any extra arguments are passed through to the jar.
+
+Providers run sequentially. The output Excel file is written to `~/Downloads/quotes.xlsx`.
 
 ### Options
 
 ```
+--json=<file>       Config file (mandatory; the script passes quotes.json next to it)
 --output=<dir>      Output directory (default: ~/Downloads)
+--screenshots=<dir> Where to save a screenshot when a provider fails (default: ~/Downloads)
 --headed            Show browser windows (useful for debugging, or if OCBC blocks headless again)
---browser=firefox   Use Firefox instead of Chrome
+--browser=<name>    firefox or safari instead of Chrome
 --otp-file          Read OTP codes from files instead of stdin:
                       Great Eastern → /tmp/ge-otp.txt
                       Royal London  → /tmp/rl-otp.txt
 --otp-messages      Read SMS OTP codes from the macOS Messages app (see below),
-                    falling back to stdin (or --otp-file) if none arrives
+                    falling back to stdin (or --otp-file) if none arrives.
+                    Always passed by the download-quotes script
 ```
 
 ### Reading SMS OTP codes from Messages
 
-With `--otp-messages`, Great Eastern and Royal London codes are read automatically from the Messages database (`~/Library/Messages/chat.db`) instead of being typed in. Requirements:
+With `--otp-messages` (on by default through `download-quotes`), Great Eastern and Royal London codes are read automatically from the Messages database (`~/Library/Messages/chat.db`) instead of being typed in. Requirements:
 
 - **Text Message Forwarding** enabled on the iPhone for this Mac (Settings → Apps → Messages → Text Message Forwarding), so SMS show up in Messages on the Mac
 - **Full Disk Access** for the app that launches `download-quotes` (System Settings → Privacy & Security → Full Disk Access → Terminal, iTerm, …). If launched from launchd, grant it to the `java` binary instead
 - `otpSender` set on the provider in `quotes.json` — the sender name exactly as shown in Messages
 
-When the OTP is requested, the newest unused message from `otpSender` (containing `otpKeyword`, if set) received in the last 2 minutes is searched for a 6-digit code (the SMS often arrives before the OTP page is detected). Messages is polled every 2 seconds for up to 3 minutes; if no code is found, the code is asked on the terminal (or read from the `--otp-file` file) as usual. Providers without `otpSender` always use the terminal/file.
+When the OTP is requested, the newest unused message from `otpSender` (containing `otpKeyword`, if set) received in the last 2 minutes is searched for a 6-digit code (the SMS often arrives before the OTP page is detected). Messages is polled every 2 seconds for up to 3 minutes; if no code is found, the code is asked on the terminal (or read from the `--otp-file` file) as usual. Providers without `otpSender` always use the terminal/file, and so does every provider when the Messages database can't be read (no Full Disk Access) — a warning says so and there is no wait.
 
 The database is opened read-only, only messages from `otpSender` are queried, and message text is never logged. Recent macOS versions often store the message body only in the `attributedBody` blob — it is decoded when the `text` column is empty.
 
@@ -127,4 +134,6 @@ Each new month's sheet is created as the **leftmost tab** so the current month i
 ./gradlew bootJar
 ```
 
-The jar is produced at `build/libs/quote-downloader-*.jar`.
+The jar is produced at `build/libs/quote-downloader-*.jar`. Run the tests with `./gradlew test`; `./gradlew build` also installs a pre-commit hook that formats the code with Spotless (Google Java Format).
+
+Releases use the Gradle release plugin: `./gradlew release -Prelease.useAutomaticVersion=true` tags the version and pushes it, and the `release` GitHub Actions workflow publishes the jar and the `download-quotes` script as release assets, where `download-quotes` picks them up.

@@ -21,11 +21,17 @@ class OtpGateTest {
     final List<String> keywords = new ArrayList<>();
     final List<Instant> sinces = new ArrayList<>();
     private final int answerOnPoll;
+    boolean readable = true;
     private int polls;
 
     FakeReader(int answerOnPoll) {
       super(Path.of("/nonexistent"));
       this.answerOnPoll = answerOnPoll;
+    }
+
+    @Override
+    public boolean isReadable() {
+      return readable;
     }
 
     @Override
@@ -116,6 +122,31 @@ class OtpGateTest {
     writer.start();
 
     assertThat(gate.requestOtp("Royal London", otpFile, null, null)).isEqualTo("111222");
+    assertThat(reader.senders).isEmpty();
+    writer.join();
+  }
+
+  @Test
+  void unreadableMessagesDatabaseFallsBackWithoutWaiting() throws Exception {
+    Path otpFile = tempDir.resolve("ge.txt");
+    FakeReader reader = new FakeReader(1);
+    reader.readable = false;
+    OtpGate gate = new OtpGate();
+    gate.setFileMode(true);
+    gate.setMessagesMode(reader, Duration.ofSeconds(30), Duration.ofMillis(10));
+    Thread writer =
+        new Thread(() -> {
+          try {
+            Thread.sleep(300);
+            java.nio.file.Files.writeString(otpFile, "333444");
+          } catch (Exception ignored) {
+          }
+        });
+    writer.start();
+    long start = System.nanoTime();
+
+    assertThat(gate.requestOtp("Great Eastern", otpFile, "GE-LIFE", null)).isEqualTo("333444");
+    assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
     assertThat(reader.senders).isEmpty();
     writer.join();
   }

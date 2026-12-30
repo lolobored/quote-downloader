@@ -136,6 +136,16 @@ class MessagesOtpReaderTest {
   }
 
   @Test
+  void existingDatabaseIsReadable() {
+    assertThat(new MessagesOtpReader(db).isReadable()).isTrue();
+  }
+
+  @Test
+  void missingDatabaseIsNotReadable() {
+    assertThat(new MessagesOtpReader(tempDir.resolve("nope.db")).isReadable()).isFalse();
+  }
+
+  @Test
   void missingDatabaseIsEmpty() {
     assertThat(
             new MessagesOtpReader(tempDir.resolve("nope.db"))

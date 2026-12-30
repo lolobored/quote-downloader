@@ -53,6 +53,27 @@ public class MessagesOtpReader {
   }
 
   /**
+   * Whether the Messages database can be queried. Actually runs a query: without Full Disk Access,
+   * macOS privacy protection blocks the read even when the file permissions allow it.
+   */
+  public boolean isReadable() {
+    if (!Files.exists(dbPath)) {
+      return false;
+    }
+    try (Connection c = DriverManager.getConnection(jdbcUrl());
+        PreparedStatement ps = c.prepareStatement("SELECT 1 FROM message LIMIT 1");
+        ResultSet ignored = ps.executeQuery()) {
+      return true;
+    } catch (SQLException e) {
+      return false;
+    }
+  }
+
+  private String jdbcUrl() {
+    return "jdbc:sqlite:file:" + dbPath + "?mode=ro";
+  }
+
+  /**
    * Returns the code in the newest unused message from {@code sender} received after {@code since},
    * and marks that message as used.
    *
@@ -67,8 +88,7 @@ public class MessagesOtpReader {
           dbPath);
       return Optional.empty();
     }
-    String url = "jdbc:sqlite:file:" + dbPath + "?mode=ro";
-    try (Connection c = DriverManager.getConnection(url);
+    try (Connection c = DriverManager.getConnection(jdbcUrl());
         PreparedStatement ps = c.prepareStatement(QUERY)) {
       ps.setString(1, sender);
       ps.setLong(2, toAppleNanos(since));
