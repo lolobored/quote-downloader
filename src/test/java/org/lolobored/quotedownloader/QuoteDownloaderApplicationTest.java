@@ -84,6 +84,16 @@ class QuoteDownloaderApplicationTest {
     assertThat(args(chrome)).doesNotContain("--headless=new");
   }
 
+  @Test
+  void providersRunInParallelUnlessAskedOrWithSafari() {
+    int chrome = QuoteDownloaderApplication.CHROME_BROWSER;
+    int safari = QuoteDownloaderApplication.SAFARI_BROWSER;
+
+    assertThat(QuoteDownloaderApplication.runsSequentially(false, chrome)).isFalse();
+    assertThat(QuoteDownloaderApplication.runsSequentially(true, chrome)).isTrue();
+    assertThat(QuoteDownloaderApplication.runsSequentially(false, safari)).isTrue();
+  }
+
   @SuppressWarnings("unchecked")
   private static Map<String, Object> chromeCaps(ChromeOptions opts) {
     return (Map<String, Object>) opts.asMap().get(ChromeOptions.CAPABILITY);

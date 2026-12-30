@@ -10,6 +10,13 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -114,6 +121,26 @@ class MessagesOtpReaderTest {
 
     assertThat(reader.findCode("GE-LIFE", null, now)).contains("666666");
     assertThat(reader.findCode("GE-LIFE", null, now)).isEmpty();
+  }
+
+  @Test
+  void concurrentRequestsNeverGetTheSameMessage() throws Exception {
+    Instant now = Instant.parse("2026-12-30T01:00:00Z");
+    insert(1, "Your OTP is 666666", null, now.plusSeconds(3), false);
+    MessagesOtpReader reader = new MessagesOtpReader(db);
+
+    ExecutorService executor = Executors.newFixedThreadPool(8);
+    try {
+      List<Callable<Optional<String>>> requests =
+          Collections.nCopies(8, () -> reader.findCode("GE-LIFE", null, now));
+      int found = 0;
+      for (Future<Optional<String>> answer : executor.invokeAll(requests)) {
+        found += answer.get().isPresent() ? 1 : 0;
+      }
+      assertThat(found).isEqualTo(1);
+    } finally {
+      executor.shutdownNow();
+    }
   }
 
   @Test

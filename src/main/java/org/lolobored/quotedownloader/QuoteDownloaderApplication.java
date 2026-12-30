@@ -14,6 +14,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.apache.commons.io.FileUtils;
 import org.lolobored.quotedownloader.model.Quote;
 import org.lolobored.quotedownloader.model.banktivity.SyncSummary;
@@ -25,6 +26,8 @@ import org.lolobored.quotedownloader.service.bitwarden.BitwardenService;
 import org.lolobored.quotedownloader.service.otp.MessagesOtpReader;
 import org.lolobored.quotedownloader.service.scrapers.GreatEasternService;
 import org.lolobored.quotedownloader.service.scrapers.OCBCInvestService;
+import org.lolobored.quotedownloader.service.scrapers.OpenBrowsers;
+import org.lolobored.quotedownloader.service.scrapers.ProviderRunner;
 import org.lolobored.quotedownloader.service.scrapers.QuoteProviderService;
 import org.lolobored.quotedownloader.service.scrapers.RoyalLondonService;
 import org.lolobored.quotedownloader.service.scrapers.YahooFinanceService;
@@ -53,6 +56,7 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
   @Autowired private GreatEasternService greatEasternService;
   @Autowired private OCBCInvestService ocbcInvestService;
   @Autowired private RoyalLondonService royalLondonService;
+  @Autowired private OpenBrowsers openBrowsers;
   @Autowired private BitwardenService bitwardenService;
   @Autowired private org.lolobored.quotedownloader.service.otp.OtpGate otpGate;
 
@@ -67,21 +71,14 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
   // read to build that user-agent, or with Firefox, they run in a visible window instead.
   private static final Set<String> BOT_PROTECTED_PROVIDERS = Set.of(OCBC_INVEST);
 
-  private static final int CHROME_BROWSER = 0;
-  private static final int FIREFOX_BROWSER = 1;
-  private static final int SAFARI_BROWSER = 2;
+  static final int CHROME_BROWSER = 0;
+  static final int FIREFOX_BROWSER = 1;
+  static final int SAFARI_BROWSER = 2;
 
   private final Logger logger = LoggerFactory.getLogger(QuoteDownloaderApplication.class);
-  private volatile WebDriver activeDriver;
 
   public static void main(String[] args) {
-    var ctx = SpringApplication.run(QuoteDownloaderApplication.class, args);
-    var app = ctx.getBean(QuoteDownloaderApplication.class);
-    Runtime.getRuntime()
-        .addShutdownHook(
-            new Thread(() -> {
-              if (app.activeDriver != null) app.activeDriver.quit();
-            }));
+    SpringApplication.run(QuoteDownloaderApplication.class, args);
   }
 
   @Override
@@ -176,10 +173,7 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
 
     final int finalBrowserType = browserType;
     final String finalUserAgent = regularUserAgent;
-    final File finalScreenshotsDirectory = screenshotsDirectory;
-    List<Quote> quotes = new ArrayList<>();
-    List<String> failures = new ArrayList<>();
-
+    List<ProviderRunner.Task> tasks = new ArrayList<>();
     for (Provider provider : providers) {
       if (!provider.isEnabled()) {
         logger.info("Skipping disabled provider [{}]", provider.getName());
@@ -190,28 +184,34 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
         logger.warn("No service registered for provider [{}] — skipping", provider.getName());
         continue;
       }
-
-      final boolean finalHeaded = headed;
-      activeDriver =
-          service.requiresWebDriver()
-              ? createWebDriver(
-                  finalBrowserType, finalHeaded, isBotProtected(provider.getName()), finalUserAgent)
-              : null;
-      try {
-        List<Quote> providerQuotes = service.fetchQuotes(activeDriver, provider);
-        PriceSyncService.linkSymbols(providerQuotes, provider);
-        quotes.addAll(providerQuotes);
-      } catch (Exception e) {
-        if (activeDriver != null)
-          saveErrorScreenshot(activeDriver, provider.getName(), finalScreenshotsDirectory);
-        String msg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-        failures.add(provider.getName() + ": " + msg);
-        logger.error("Provider [{}] failed", provider.getName(), e);
-      } finally {
-        if (activeDriver != null) activeDriver.quit();
-        activeDriver = null;
-      }
+      tasks.add(
+          new ProviderRunner.Task(
+              provider.getName(),
+              () ->
+                  fetchQuotes(
+                      service,
+                      provider,
+                      () ->
+                          createWebDriver(
+                              finalBrowserType,
+                              headed,
+                              isBotProtected(provider.getName()),
+                              finalUserAgent),
+                      screenshotsDirectory)));
     }
+
+    boolean sequential = runsSequentially(args.containsOption("sequential"), browserType);
+    logger.info(
+        "Fetching quotes from {} providers {}",
+        tasks.size(),
+        sequential ? "one at a time" : "in parallel");
+    ProviderRunner.Result result = ProviderRunner.run(tasks, sequential);
+    if (openBrowsers.isClosing()) {
+      logger.warn("Run interrupted — nothing written to Banktivity");
+      return;
+    }
+    List<Quote> quotes = result.quotes();
+    List<String> failures = result.failures();
 
     if (!failures.isEmpty()) {
       logger.error("╔══════════════════════════════════════╗");
@@ -234,6 +234,34 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
     if (quotes.isEmpty() && !failures.isEmpty()) {
       throw new RuntimeException("All providers failed — no quotes fetched");
     }
+  }
+
+  private List<Quote> fetchQuotes(
+      QuoteProviderService service,
+      Provider provider,
+      Supplier<WebDriver> browser,
+      File screenshotsDirectory)
+      throws Exception {
+    WebDriver driver = service.requiresWebDriver() ? openBrowsers.open(browser) : null;
+    try {
+      List<Quote> quotes = service.fetchQuotes(driver, provider);
+      PriceSyncService.linkSymbols(quotes, provider);
+      return quotes;
+    } catch (Exception e) {
+      if (driver != null && !openBrowsers.isClosing()) {
+        saveErrorScreenshot(driver, provider.getName(), screenshotsDirectory);
+      }
+      throw e;
+    } finally {
+      if (driver != null) {
+        openBrowsers.close(driver);
+      }
+    }
+  }
+
+  /** Safari only allows one automated session at a time. */
+  static boolean runsSequentially(boolean sequentialOption, int browserType) {
+    return sequentialOption || browserType == SAFARI_BROWSER;
   }
 
   private static String optionValue(ApplicationArguments args, String name) {

@@ -8,6 +8,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -149,5 +154,48 @@ class OtpGateTest {
     assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
     assertThat(reader.senders).isEmpty();
     writer.join();
+  }
+
+  @Test
+  void providersWaitForTheirSmsIndependently() throws Exception {
+    // Great Eastern's SMS only arrives once Royal London has asked for its own
+    CountDownLatch greatEasternWaiting = new CountDownLatch(1);
+    CountDownLatch royalLondonAsked = new CountDownLatch(1);
+    MessagesOtpReader reader =
+        new MessagesOtpReader(Path.of("/nonexistent")) {
+          @Override
+          public boolean isReadable() {
+            return true;
+          }
+
+          @Override
+          public Optional<String> findCode(String sender, String keyword, Instant since) {
+            if (sender.equals("Likely-SCAM")) {
+              royalLondonAsked.countDown();
+              return Optional.of("222222");
+            }
+            greatEasternWaiting.countDown();
+            return royalLondonAsked.getCount() == 0 ? Optional.of("111111") : Optional.empty();
+          }
+        };
+    OtpGate gate = new OtpGate();
+    gate.setFileMode(true);
+    gate.setMessagesMode(reader, Duration.ofSeconds(30), Duration.ofMillis(10));
+
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    try {
+      Future<String> greatEastern =
+          executor.submit(
+              () -> gate.requestOtp("Great Eastern", tempDir.resolve("ge.txt"), "GE-LIFE", null));
+      assertThat(greatEasternWaiting.await(5, TimeUnit.SECONDS)).isTrue();
+      Future<String> royalLondon =
+          executor.submit(() ->
+              gate.requestOtp("Royal London", tempDir.resolve("rl.txt"), "Likely-SCAM", null));
+
+      assertThat(royalLondon.get(5, TimeUnit.SECONDS)).isEqualTo("222222");
+      assertThat(greatEastern.get(5, TimeUnit.SECONDS)).isEqualTo("111111");
+    } finally {
+      executor.shutdownNow();
+    }
   }
 }

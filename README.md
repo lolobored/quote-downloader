@@ -75,7 +75,9 @@ download-quotes
 
 On each run the script checks GitHub for a newer release (needs `gh`): it downloads the new jar, removes the old one, updates itself and restarts. On the very first run it downloads the jar the same way. It then unlocks Bitwarden (the session is cached in `~/.bw_session`) and runs the jar with `--otp-messages`, so SMS OTP codes are read from the Messages app (see below) and only asked on the terminal if none arrives. Any extra arguments are passed through to the jar.
 
-Providers run sequentially, then the prices are written into Banktivity (see [Banktivity price sync](#banktivity-price-sync)).
+Providers run in parallel, each in its own browser, so a run takes about as long as the slowest site. Log lines show the provider in brackets. The OCBC push notification and the SMS codes can therefore arrive around the same time. If a code has to be typed in, providers ask for it one at a time. Use `--sequential` to run one provider at a time. Ctrl-C closes the browsers and writes nothing to Banktivity.
+
+Once every provider is done, the prices are written into Banktivity (see [Banktivity price sync](#banktivity-price-sync)).
 
 ### Options
 
@@ -88,6 +90,8 @@ Providers run sequentially, then the prices are written into Banktivity (see [Ba
 --screenshots=<dir> Where to save a screenshot when a provider fails (default: ~/Downloads)
 --headed            Show browser windows (useful for debugging, or if OCBC blocks headless again)
 --browser=<name>    firefox or safari instead of Chrome
+--sequential        Run providers one at a time instead of in parallel (always the case
+                    with Safari, which allows only one automated session)
 --otp-file          Read OTP codes from files instead of stdin:
                       Great Eastern → /tmp/ge-otp.txt
                       Royal London  → /tmp/rl-otp.txt
@@ -104,7 +108,7 @@ With `--otp-messages` (on by default through `download-quotes`), Great Eastern a
 - **Full Disk Access** for the app that launches `download-quotes` (System Settings → Privacy & Security → Full Disk Access → Terminal, iTerm, …). If launched from launchd, grant it to the `java` binary instead
 - `otpSender` set on the provider in `quotes.json` — the sender name exactly as shown in Messages
 
-When the OTP is requested, the newest unused message from `otpSender` (containing `otpKeyword`, if set) received in the last 2 minutes is searched for a 6-digit code (the SMS often arrives before the OTP page is detected). Messages is polled every 2 seconds for up to 3 minutes; if no code is found, the code is asked on the terminal (or read from the `--otp-file` file) as usual. Providers without `otpSender` always use the terminal/file, and so does every provider when the Messages database can't be read (no Full Disk Access) — a warning says so and there is no wait.
+When the OTP is requested, the newest unused message from `otpSender` (containing `otpKeyword`, if set) received in the last 2 minutes is searched, by each provider independently, for a 6-digit code (the SMS often arrives before the OTP page is detected). Messages is polled every 2 seconds for up to 3 minutes; if no code is found, the code is asked on the terminal (or read from the `--otp-file` file) as usual. Providers without `otpSender` always use the terminal/file, and so does every provider when the Messages database can't be read (no Full Disk Access) — a warning says so and there is no wait.
 
 The database is opened read-only, only messages from `otpSender` are queried, and message text is never logged. Recent macOS versions often store the message body only in the `attributedBody` blob — it is decoded when the `text` column is empty.
 

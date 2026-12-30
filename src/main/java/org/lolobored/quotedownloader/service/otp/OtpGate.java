@@ -17,9 +17,10 @@ public class OtpGate {
 
   private static final Logger logger = LoggerFactory.getLogger(OtpGate.class);
 
-  // Only one provider at a time may prompt for an OTP — prevents concurrent requests
-  // from overlapping and confusing the user about which code to enter.
-  private final Semaphore semaphore = new Semaphore(1);
+  // Only one provider at a time may prompt for an OTP on the console, so it is clear which code to
+  // enter. Messages and files are read without it: a provider queuing behind another one could
+  // miss its own SMS, which is only searched MESSAGES_LOOKBACK back.
+  private final Semaphore consoleSemaphore = new Semaphore(1);
 
   // false = read from stdin (default, bash mode); true = poll a file (claude/automation mode)
   private boolean fileMode = false;
@@ -57,27 +58,30 @@ public class OtpGate {
    */
   public String requestOtp(String providerName, Path otpFile, String smsSender, String smsKeyword)
       throws InterruptedException {
-    semaphore.acquire();
-    try {
-      if (messagesReader != null) {
-        if (!messagesReader.isReadable()) {
-          logger.warn(
-              "[{}] Cannot read the Messages database — grant Full Disk Access to your terminal"
-                  + " (System Settings → Privacy & Security → Full Disk Access)",
-              providerName);
-        } else if (smsSender == null || smsSender.isBlank()) {
-          logger.warn(
-              "[{}] No otpSender configured — cannot read the OTP from Messages", providerName);
-        } else {
-          Optional<String> code = readFromMessages(providerName, smsSender, smsKeyword);
-          if (code.isPresent()) {
-            return code.get();
-          }
+    if (messagesReader != null) {
+      if (!messagesReader.isReadable()) {
+        logger.warn(
+            "[{}] Cannot read the Messages database — grant Full Disk Access to your terminal"
+                + " (System Settings → Privacy & Security → Full Disk Access)",
+            providerName);
+      } else if (smsSender == null || smsSender.isBlank()) {
+        logger.warn(
+            "[{}] No otpSender configured — cannot read the OTP from Messages", providerName);
+      } else {
+        Optional<String> code = readFromMessages(providerName, smsSender, smsKeyword);
+        if (code.isPresent()) {
+          return code.get();
         }
       }
-      return fileMode ? readFromFile(providerName, otpFile) : readFromConsole(providerName);
+    }
+    if (fileMode) {
+      return readFromFile(providerName, otpFile);
+    }
+    consoleSemaphore.acquire();
+    try {
+      return readFromConsole(providerName);
     } finally {
-      semaphore.release();
+      consoleSemaphore.release();
     }
   }
 

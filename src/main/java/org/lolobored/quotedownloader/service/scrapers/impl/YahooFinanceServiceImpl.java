@@ -8,6 +8,7 @@ import java.util.List;
 import org.lolobored.quotedownloader.model.Quote;
 import org.lolobored.quotedownloader.model.config.Fund;
 import org.lolobored.quotedownloader.model.config.Provider;
+import org.lolobored.quotedownloader.service.scrapers.OpenBrowsers;
 import org.lolobored.quotedownloader.service.scrapers.YahooFinanceService;
 import org.openqa.selenium.By;
 import org.openqa.selenium.PageLoadStrategy;
@@ -29,6 +30,12 @@ public class YahooFinanceServiceImpl implements YahooFinanceService {
   private static final String PRICE_SELECTOR = "[data-testid='qsp-price']";
   private static final Duration PRICE_TIMEOUT = Duration.ofSeconds(30);
 
+  private final OpenBrowsers openBrowsers;
+
+  public YahooFinanceServiceImpl(OpenBrowsers openBrowsers) {
+    this.openBrowsers = openBrowsers;
+  }
+
   @Override
   public boolean requiresWebDriver() {
     return false;
@@ -49,7 +56,7 @@ public class YahooFinanceServiceImpl implements YahooFinanceService {
 
   @Override
   public List<Quote> fetchQuotes(WebDriver ignored, Provider provider) throws Exception {
-    WebDriver driver = createDriver();
+    WebDriver driver = openBrowsers.open(this::createDriver);
     try {
       List<Quote> quotes = new ArrayList<>();
       for (Fund fund : provider.getFunds()) {
@@ -72,7 +79,7 @@ public class YahooFinanceServiceImpl implements YahooFinanceService {
       }
       return quotes;
     } finally {
-      driver.quit();
+      openBrowsers.close(driver);
     }
   }
 }

@@ -81,7 +81,7 @@ public class MessagesOtpReader {
    *     needed when other messages share the sender, e.g. Singapore's {@code Likely-SCAM} label for
    *     all unregistered overseas senders
    */
-  public Optional<String> findCode(String sender, String keyword, Instant since) {
+  public synchronized Optional<String> findCode(String sender, String keyword, Instant since) {
     if (!Files.isReadable(dbPath)) {
       logger.warn(
           "Messages database [{}] is not readable — grant Full Disk Access to your terminal",
