@@ -29,7 +29,7 @@ class YahooFinanceServiceImplTest {
   void setUp() {
     mockDriver = mock(WebDriver.class);
     service =
-        new YahooFinanceServiceImpl() {
+        new YahooFinanceServiceImpl(new OpenBrowsers()) {
           @Override
           protected WebDriver createDriver() {
             return mockDriver;
