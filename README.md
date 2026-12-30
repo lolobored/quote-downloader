@@ -57,6 +57,8 @@ Fields:
 - `waitTime` — Selenium wait timeout in seconds (default 120; increase for slow portals)
 - `portfolioName` — policy or portfolio identifier used to navigate to the right page
 - `fundId` — substring of the fund name as shown on the portal (used to match rows)
+- `otpSender` — sender of the provider's OTP SMS as shown in the macOS Messages app (e.g. `GE-LIFE` for Great Eastern); used by `--otp-messages`
+- `otpKeyword` — optional text the OTP SMS contains (case-insensitive), e.g. `one-time security code`. Only messages containing it are used. Needed when other messages share the sender — in Singapore, SMS from unregistered overseas senders such as Royal London all arrive as `Likely-SCAM`
 
 ## Running
 
@@ -66,7 +68,7 @@ Place the jar and `quotes.json` in `~/.perso/banktivity/` alongside the `downloa
 download-quotes
 ```
 
-Providers run sequentially. SMS OTP codes are prompted interactively on the terminal when needed. The output Excel file is written to `~/Downloads/quotes.xlsx`.
+Providers run sequentially. SMS OTP codes are prompted interactively on the terminal when needed, or read from the Messages app with `--otp-messages`. The output Excel file is written to `~/Downloads/quotes.xlsx`.
 
 ### Options
 
@@ -77,7 +79,21 @@ Providers run sequentially. SMS OTP codes are prompted interactively on the term
 --otp-file          Read OTP codes from files instead of stdin:
                       Great Eastern → /tmp/ge-otp.txt
                       Royal London  → /tmp/rl-otp.txt
+--otp-messages      Read SMS OTP codes from the macOS Messages app (see below),
+                    falling back to stdin (or --otp-file) if none arrives
 ```
+
+### Reading SMS OTP codes from Messages
+
+With `--otp-messages`, Great Eastern and Royal London codes are read automatically from the Messages database (`~/Library/Messages/chat.db`) instead of being typed in. Requirements:
+
+- **Text Message Forwarding** enabled on the iPhone for this Mac (Settings → Apps → Messages → Text Message Forwarding), so SMS show up in Messages on the Mac
+- **Full Disk Access** for the app that launches `download-quotes` (System Settings → Privacy & Security → Full Disk Access → Terminal, iTerm, …). If launched from launchd, grant it to the `java` binary instead
+- `otpSender` set on the provider in `quotes.json` — the sender name exactly as shown in Messages
+
+When the OTP is requested, the newest unused message from `otpSender` (containing `otpKeyword`, if set) received in the last 2 minutes is searched for a 6-digit code (the SMS often arrives before the OTP page is detected). Messages is polled every 2 seconds for up to 3 minutes; if no code is found, the code is asked on the terminal (or read from the `--otp-file` file) as usual. Providers without `otpSender` always use the terminal/file.
+
+The database is opened read-only, only messages from `otpSender` are queried, and message text is never logged. Recent macOS versions often store the message body only in the `attributedBody` blob — it is decoded when the `text` column is empty.
 
 ### OCBC and bot protection
 

@@ -1,0 +1,122 @@
+package org.lolobored.quotedownloader.service.otp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class OtpGateTest {
+
+  @TempDir Path tempDir;
+
+  /** Answers with a code on the given poll, and records what it was asked. */
+  static class FakeReader extends MessagesOtpReader {
+    final List<String> senders = new ArrayList<>();
+    final List<String> keywords = new ArrayList<>();
+    final List<Instant> sinces = new ArrayList<>();
+    private final int answerOnPoll;
+    private int polls;
+
+    FakeReader(int answerOnPoll) {
+      super(Path.of("/nonexistent"));
+      this.answerOnPoll = answerOnPoll;
+    }
+
+    @Override
+    public Optional<String> findCode(String sender, String keyword, Instant since) {
+      senders.add(sender);
+      keywords.add(keyword);
+      sinces.add(since);
+      return ++polls == answerOnPoll ? Optional.of("123456") : Optional.empty();
+    }
+  }
+
+  @Test
+  void messagesModeReturnsCodeFromProviderSender() throws Exception {
+    FakeReader reader = new FakeReader(3);
+    OtpGate gate = new OtpGate();
+    gate.setMessagesMode(reader, Duration.ofSeconds(5), Duration.ofMillis(10));
+
+    String code = gate.requestOtp("Great Eastern", tempDir.resolve("ge.txt"), "GE-LIFE", null);
+
+    assertThat(code).isEqualTo("123456");
+    assertThat(reader.senders).containsOnly("GE-LIFE");
+  }
+
+  @Test
+  void messagesModePassesTheProviderKeywordToTheReader() throws Exception {
+    FakeReader reader = new FakeReader(1);
+    OtpGate gate = new OtpGate();
+    gate.setMessagesMode(reader, Duration.ofSeconds(5), Duration.ofMillis(10));
+
+    gate.requestOtp(
+        "Royal London", tempDir.resolve("rl.txt"), "Likely-SCAM", "one-time security code");
+
+    assertThat(reader.senders).containsOnly("Likely-SCAM");
+    assertThat(reader.keywords).containsOnly("one-time security code");
+  }
+
+  @Test
+  void messagesModeLooksBackForAnSmsThatArrivedBeforeTheRequest() throws Exception {
+    FakeReader reader = new FakeReader(1);
+    OtpGate gate = new OtpGate();
+    gate.setMessagesMode(reader, Duration.ofSeconds(5), Duration.ofMillis(10));
+    Instant before = Instant.now();
+
+    gate.requestOtp("Great Eastern", tempDir.resolve("ge.txt"), "GE-LIFE", null);
+
+    assertThat(reader.sinces.get(0))
+        .isBefore(before.minus(OtpGate.MESSAGES_LOOKBACK).plusSeconds(1));
+  }
+
+  @Test
+  void messagesModeFallsBackToFileWhenNoSmsArrives() throws Exception {
+    Path otpFile = tempDir.resolve("ge.txt");
+    OtpGate gate = new OtpGate();
+    gate.setFileMode(true);
+    gate.setMessagesMode(
+        new FakeReader(Integer.MAX_VALUE), Duration.ofMillis(50), Duration.ofMillis(10));
+    Thread writer =
+        new Thread(() -> {
+          try {
+            Thread.sleep(300);
+            java.nio.file.Files.writeString(otpFile, "987654\n");
+          } catch (Exception ignored) {
+          }
+        });
+    writer.start();
+
+    assertThat(gate.requestOtp("Great Eastern", otpFile, "GE-LIFE", null)).isEqualTo("987654");
+    writer.join();
+  }
+
+  @Test
+  void messagesModeWithoutSenderSkipsMessages() throws Exception {
+    Path otpFile = tempDir.resolve("rl.txt");
+    FakeReader reader = new FakeReader(1);
+    OtpGate gate = new OtpGate();
+    gate.setFileMode(true);
+    gate.setMessagesMode(reader, Duration.ofSeconds(5), Duration.ofMillis(10));
+
+    // the file is deleted before polling starts, so write it shortly after
+    Thread writer =
+        new Thread(() -> {
+          try {
+            Thread.sleep(300);
+            java.nio.file.Files.writeString(otpFile, "111222");
+          } catch (Exception ignored) {
+          }
+        });
+    writer.start();
+
+    assertThat(gate.requestOtp("Royal London", otpFile, null, null)).isEqualTo("111222");
+    assertThat(reader.senders).isEmpty();
+    writer.join();
+  }
+}

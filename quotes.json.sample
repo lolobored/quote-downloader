@@ -12,6 +12,8 @@
     "name": "great eastern",
     "connectionUrl": "https://www.greateasternlife.com/sg/en/personal-insurance/my-account/login.html",
     "bitwardenItemName": "Great Eastern",
+    "otpSender": "GE-LIFE",
+    "otpKeyword": "One-Time Password",
     "waitTime": 120,
     "funds": [
       {"fundId": "FUND_CODE_HERE", "fundName": "My Great Eastern Fund", "currency": "SGD"}
@@ -30,6 +32,8 @@
     "name": "royal london",
     "connectionUrl": "https://www.royallondon.com/log-in/",
     "bitwardenItemName": "Royal London",
+    "otpSender": "Likely-SCAM",
+    "otpKeyword": "one-time security code",
     "waitTime": 120,
     "funds": [
       {"fundId": "ISIN_OR_FUND_CODE_HERE", "fundName": "My Royal London Fund", "currency": "GBP"}

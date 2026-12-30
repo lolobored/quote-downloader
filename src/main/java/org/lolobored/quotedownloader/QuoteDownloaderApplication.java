@@ -6,6 +6,7 @@ import io.github.bonigarcia.wdm.WebDriverManager;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import org.lolobored.quotedownloader.model.Quote;
 import org.lolobored.quotedownloader.model.config.Provider;
 import org.lolobored.quotedownloader.service.bitwarden.BitwardenService;
 import org.lolobored.quotedownloader.service.excel.ExcelService;
+import org.lolobored.quotedownloader.service.otp.MessagesOtpReader;
 import org.lolobored.quotedownloader.service.scrapers.GreatEasternService;
 import org.lolobored.quotedownloader.service.scrapers.OCBCInvestService;
 import org.lolobored.quotedownloader.service.scrapers.QuoteProviderService;
@@ -116,6 +118,15 @@ public class QuoteDownloaderApplication implements ApplicationRunner {
       logger.info("OTP mode: file-based (/tmp/<provider>-otp.txt)");
     } else {
       logger.info("OTP mode: console (interactive stdin)");
+    }
+    if (args.containsOption("otp-messages")) {
+      otpGate.setMessagesMode(
+          new MessagesOtpReader(MessagesOtpReader.DEFAULT_DB),
+          Duration.ofSeconds(180),
+          Duration.ofSeconds(2));
+      logger.info(
+          "OTP codes read from the Messages app ({}), falling back to the mode above",
+          MessagesOtpReader.DEFAULT_DB);
     }
 
     switch (browserType) {

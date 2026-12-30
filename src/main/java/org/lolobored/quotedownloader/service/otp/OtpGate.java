@@ -4,6 +4,9 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
 import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,16 +24,78 @@ public class OtpGate {
   // false = read from stdin (default, bash mode); true = poll a file (claude/automation mode)
   private boolean fileMode = false;
 
+  /**
+   * How far back to look for the SMS: it is usually sent as soon as the credentials are submitted,
+   * which can be a few seconds before the OTP page is detected and the code is requested.
+   */
+  static final Duration MESSAGES_LOOKBACK = Duration.ofMinutes(2);
+
+  // When set, codes are read from the macOS Messages database before falling back to stdin/file
+  private MessagesOtpReader messagesReader;
+  private Duration messagesTimeout;
+  private Duration messagesPollInterval;
+
   public void setFileMode(boolean fileMode) {
     this.fileMode = fileMode;
   }
 
-  public String requestOtp(String providerName, Path otpFile) throws InterruptedException {
+  /**
+   * Reads codes from the Messages database: polls for up to {@code timeout}, then falls back to the
+   * console or file mode.
+   */
+  public void setMessagesMode(MessagesOtpReader reader, Duration timeout, Duration pollInterval) {
+    this.messagesReader = reader;
+    this.messagesTimeout = timeout;
+    this.messagesPollInterval = pollInterval;
+  }
+
+  /**
+   * @param smsSender sender of the provider's OTP SMS as shown in Messages (e.g. {@code GE-LIFE});
+   *     null if unknown, in which case Messages is not searched
+   * @param smsKeyword text the OTP SMS contains, to skip other messages from the same sender; null
+   *     to accept any message from the sender
+   */
+  public String requestOtp(String providerName, Path otpFile, String smsSender, String smsKeyword)
+      throws InterruptedException {
     semaphore.acquire();
     try {
+      if (messagesReader != null) {
+        if (smsSender == null || smsSender.isBlank()) {
+          logger.warn(
+              "[{}] No otpSender configured — cannot read the OTP from Messages", providerName);
+        } else {
+          Optional<String> code = readFromMessages(providerName, smsSender, smsKeyword);
+          if (code.isPresent()) {
+            return code.get();
+          }
+        }
+      }
       return fileMode ? readFromFile(providerName, otpFile) : readFromConsole(providerName);
     } finally {
       semaphore.release();
+    }
+  }
+
+  private Optional<String> readFromMessages(
+      String providerName, String smsSender, String smsKeyword) throws InterruptedException {
+    Instant since = Instant.now().minus(MESSAGES_LOOKBACK);
+    Instant deadline = Instant.now().plus(messagesTimeout);
+    logger.info(
+        "[{}] Waiting up to {}s for the OTP SMS from [{}] in Messages...",
+        providerName,
+        messagesTimeout.toSeconds(),
+        smsSender);
+    while (true) {
+      Optional<String> code = messagesReader.findCode(smsSender, smsKeyword, since);
+      if (code.isPresent()) {
+        logger.info("[{}] OTP code read from Messages", providerName);
+        return code;
+      }
+      if (!Instant.now().isBefore(deadline)) {
+        logger.warn("[{}] No OTP SMS from [{}] found in Messages", providerName, smsSender);
+        return Optional.empty();
+      }
+      Thread.sleep(messagesPollInterval.toMillis());
     }
   }
 

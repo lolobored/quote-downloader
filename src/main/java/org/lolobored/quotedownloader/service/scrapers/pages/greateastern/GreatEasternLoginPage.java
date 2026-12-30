@@ -44,11 +44,16 @@ public class GreatEasternLoginPage {
   private final WebDriver driver;
   private final WebDriverWait wait;
   private final OtpGate otpGate;
+  private final String otpSender;
+  private final String otpKeyword;
 
-  public GreatEasternLoginPage(WebDriver driver, int waitSeconds, OtpGate otpGate) {
+  public GreatEasternLoginPage(
+      WebDriver driver, int waitSeconds, OtpGate otpGate, String otpSender, String otpKeyword) {
     this.driver = driver;
     this.wait = new WebDriverWait(driver, Duration.ofSeconds(waitSeconds));
     this.otpGate = otpGate;
+    this.otpSender = otpSender;
+    this.otpKeyword = otpKeyword;
   }
 
   public void login(String url, String username, String password) throws InterruptedException {
@@ -133,7 +138,7 @@ public class GreatEasternLoginPage {
   }
 
   private String readOtpFromFile() throws InterruptedException {
-    return otpGate.requestOtp("Great Eastern", Path.of("/tmp/ge-otp.txt"));
+    return otpGate.requestOtp("Great Eastern", Path.of("/tmp/ge-otp.txt"), otpSender, otpKeyword);
   }
 
   private void dismissConsentIfPresent() {

@@ -49,11 +49,16 @@ public class RoyalLondonLoginPage {
   private final WebDriver driver;
   private final WebDriverWait wait;
   private final OtpGate otpGate;
+  private final String otpSender;
+  private final String otpKeyword;
 
-  public RoyalLondonLoginPage(WebDriver driver, int waitSeconds, OtpGate otpGate) {
+  public RoyalLondonLoginPage(
+      WebDriver driver, int waitSeconds, OtpGate otpGate, String otpSender, String otpKeyword) {
     this.driver = driver;
     this.wait = new WebDriverWait(driver, Duration.ofSeconds(waitSeconds));
     this.otpGate = otpGate;
+    this.otpSender = otpSender;
+    this.otpKeyword = otpKeyword;
   }
 
   public void login(String url, String username, String password) throws InterruptedException {
@@ -151,7 +156,7 @@ public class RoyalLondonLoginPage {
   }
 
   private String readOtpFromFile() throws InterruptedException {
-    return otpGate.requestOtp("Royal London", Path.of("/tmp/rl-otp.txt"));
+    return otpGate.requestOtp("Royal London", Path.of("/tmp/rl-otp.txt"), otpSender, otpKeyword);
   }
 
   private void dismissCookieConsentIfPresent() throws InterruptedException {

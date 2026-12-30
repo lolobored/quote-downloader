@@ -29,7 +29,12 @@ public class RoyalLondonServiceImpl implements RoyalLondonService {
   public List<Quote> fetchQuotes(WebDriver driver, Provider provider) throws Exception {
     logger.info("Logging in to Royal London...");
     RoyalLondonLoginPage loginPage =
-        new RoyalLondonLoginPage(driver, provider.getWaitTime(), otpGate);
+        new RoyalLondonLoginPage(
+            driver,
+            provider.getWaitTime(),
+            otpGate,
+            provider.getOtpSender(),
+            provider.getOtpKeyword());
     loginPage.login(provider.getConnectionUrl(), provider.getUsername(), provider.getPassword());
 
     RoyalLondonFundPage fundPage = new RoyalLondonFundPage(driver, provider.getWaitTime());

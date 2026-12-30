@@ -20,4 +20,16 @@ public class Provider {
   private String bitwardenItemName;
 
   private boolean enabled = true;
+
+  /**
+   * Sender of the provider's OTP SMS as shown in the macOS Messages app (e.g. {@code GE-LIFE}).
+   * Used with {@code --otp-messages} to read the code automatically.
+   */
+  private String otpSender;
+
+  /**
+   * Text the OTP SMS contains (case-insensitive), e.g. {@code one-time security code}. Set it when
+   * other messages share {@link #otpSender}, such as Singapore's {@code Likely-SCAM} label.
+   */
+  private String otpKeyword;
 }
