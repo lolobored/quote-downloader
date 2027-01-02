@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lolobored.quotedownloader.model.banktivity.ImportResult;
 import org.lolobored.quotedownloader.model.banktivity.Security;
+import org.lolobored.quotedownloader.model.banktivity.StoredPrice;
 
 class BanktivityCliTest {
 
@@ -78,6 +79,39 @@ class BanktivityCliTest {
         .containsExactly("cli", "securities", "import-prices", "--symbol", "rdfl");
     assertThat(command).contains("--update-existing");
     assertThat(Files.exists(Path.of(command.get(command.indexOf("--file") + 1)))).isFalse();
+  }
+
+  @Test
+  void readsTheLatestPriceUpToADate() {
+    FakeRunner runner = new FakeRunner();
+    runner.output = "[{\"closePrice\":61.629999999999995,\"date\":\"2026-12-28\",\"id\":1}]";
+    BanktivityCli cli = new BanktivityCli(runner, "cli", null);
+
+    assertThat(cli.latestPrice("d05.si", LocalDate.of(2026, 12, 30)))
+        .contains(
+            new StoredPrice(LocalDate.of(2026, 12, 28), new BigDecimal("61.629999999999995")));
+    assertThat(runner.commands.get(0))
+        .containsExactly(
+            "cli",
+            "securities",
+            "prices",
+            "--symbol",
+            "d05.si",
+            "--end-date",
+            "2026-12-30",
+            "--limit",
+            "1",
+            "--format",
+            "compact");
+    assertThat(runner.readOnly).containsExactly(true);
+  }
+
+  @Test
+  void noLatestPriceWithoutHistory() {
+    assertThat(
+            new BanktivityCli(new FakeRunner(), "cli", null)
+                .latestPrice("d05.si", LocalDate.of(2026, 12, 30)))
+        .isEmpty();
   }
 
   @Test

@@ -118,8 +118,9 @@ OCBC's Akamai bot protection answers the `HeadlessChrome` user-agent and automat
 
 ## Banktivity price sync
 
-After scraping, each price is added to the price history of its fund's Banktivity security (`banktivitySymbol`), dated the day of the run — one `banktivity-cli securities import-prices` call per security.
+After scraping, each price that changed is added to the price history of its fund's Banktivity security (`banktivitySymbol`), dated the day of the run — one `banktivity-cli securities import-prices` call per security.
 
+- **Unchanged prices are not written.** A price equal to the security's latest one in Banktivity, on or before its date, is left out, so weekends and holidays add no entries; a day without an entry means the price was the same, or there was no run. When nothing changed, Banktivity doesn't need to be closed. If the latest price can't be read, the price is written anyway.
 - **The last run of the day wins.** If Banktivity already has a different price for the date, it is replaced (`--update-existing`); an identical one is left alone. This also replaces a price typed by hand for that day. Other days are not touched, except those of prices still pending from an earlier run. Needs a `banktivity-cli` with `import-prices --update-existing`, which `download-quotes` installs; with an older one the prices stay pending.
 - **Banktivity must be closed** for the write — the CLI refuses otherwise, to avoid corrupting the vault. If it is open, the run asks: `Banktivity is open — quit it and press Enter to sync prices, or type s to skip:`. Press Enter once Banktivity is closed to retry.
 - **Nothing is lost.** Prices that can't be written — skipped, Banktivity still open with no terminal to answer (e.g. under launchd), or a CLI error — are kept in `pending-prices.json` next to `quotes.json` and written first on the next run, even if every provider fails then. The file is deleted once empty; an unreadable one is moved to `pending-prices.json.corrupt`.

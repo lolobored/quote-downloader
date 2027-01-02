@@ -13,7 +13,10 @@ import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.lolobored.quotedownloader.model.Quote;
@@ -38,13 +41,32 @@ class PriceSyncServiceTest {
     final Deque<Object> answers = new ArrayDeque<>();
     final List<String> symbols = new ArrayList<>();
     final List<String> csvs = new ArrayList<>();
+    final Map<String, TreeMap<LocalDate, String>> history = new HashMap<>();
+    IOException readFailure;
     int listCalls;
+
+    void stored(String symbol, LocalDate date, String closePrice) {
+      history.computeIfAbsent(symbol, k -> new TreeMap<>()).put(date, closePrice);
+    }
 
     @Override
     public String run(List<String> command, boolean readOnly) throws IOException {
       if (command.contains("list")) {
         listCalls++;
         return SECURITIES;
+      }
+      if (command.contains("prices")) {
+        if (readFailure != null) {
+          throw readFailure;
+        }
+        LocalDate end = LocalDate.parse(command.get(command.indexOf("--end-date") + 1));
+        Map.Entry<LocalDate, String> latest =
+            history
+                .getOrDefault(command.get(command.indexOf("--symbol") + 1), new TreeMap<>())
+                .floorEntry(end);
+        return latest == null
+            ? "[]"
+            : "[{\"date\":\"%s\",\"closePrice\":%s}]".formatted(latest.getKey(), latest.getValue());
       }
       symbols.add(command.get(command.indexOf("--symbol") + 1));
       csvs.add(Files.readString(Path.of(command.get(command.indexOf("--file") + 1))));
@@ -163,6 +185,65 @@ class PriceSyncServiceTest {
 
     assertThat(summary).isEqualTo(new SyncSummary(0, 1, 1, 0, 0));
     assertThat(pending.load()).isEmpty();
+  }
+
+  @Test
+  void priceEqualToTheLatestEarlierOneIsNotWritten() {
+    // as Banktivity stores 61.63
+    runner.stored("d05.si", DAY.minusDays(3), "61.629999999999995");
+
+    SyncSummary summary =
+        service("").sync(List.of(quote("d05.si", "61.6300"), quote("rdfl", "0.933")));
+
+    assertThat(runner.symbols).containsExactly("rdfl");
+    assertThat(summary).isEqualTo(new SyncSummary(1, 0, 1, 0, 0));
+    assertThat(pending.load()).isEmpty();
+  }
+
+  @Test
+  void smallPriceChangeIsWritten() {
+    runner.stored("rdfl", DAY.minusDays(1), "0.933");
+
+    service("").sync(List.of(quote("rdfl", "0.9331")));
+
+    assertThat(runner.csvs).containsExactly("date,close\n2026-12-30,0.9331\n");
+  }
+
+  @Test
+  void priceBackToYesterdaysReplacesTheOneOfAnEarlierRun() {
+    runner.stored("rdfl", DAY.minusDays(1), "0.933");
+    runner.stored("rdfl", DAY, "0.940");
+
+    service("").sync(List.of(quote("rdfl", "0.933")));
+
+    assertThat(runner.csvs).containsExactly("date,close\n2026-12-30,0.933\n");
+  }
+
+  @Test
+  void pendingPricesAreComparedWithTheOneBefore() {
+    runner.stored("rdfl", DAY.minusDays(4), "0.920");
+    PriceSyncService service = service("");
+    pending.save(
+        List.of(
+            new PendingPrice("rdfl", DAY.minusDays(3), new BigDecimal("0.920")),
+            new PendingPrice("rdfl", DAY.minusDays(2), new BigDecimal("0.924")),
+            new PendingPrice("rdfl", DAY.minusDays(1), new BigDecimal("0.924"))));
+
+    SyncSummary summary = service.sync(List.of(quote("rdfl", "0.920")));
+
+    assertThat(runner.csvs).containsExactly("date,close\n2026-12-28,0.924\n2026-12-30,0.92\n");
+    assertThat(summary.unchanged()).isEqualTo(2);
+    assertThat(pending.load()).isEmpty();
+  }
+
+  @Test
+  void unreadableHistoryStillImports() {
+    runner.readFailure = new IOException("exit code 1: cannot read");
+
+    SyncSummary summary = service("").sync(List.of(quote("rdfl", "0.933")));
+
+    assertThat(runner.symbols).containsExactly("rdfl");
+    assertThat(summary).isEqualTo(new SyncSummary(1, 0, 0, 0, 0));
   }
 
   @Test

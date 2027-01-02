@@ -15,6 +15,13 @@ uses for duplicate detection). With that, the Excel file has no purpose left and
 Changed since: a price Banktivity already has for that date is now replaced when it differs
 (`import-prices --update-existing`), so the last run of the day wins. It was a non-goal at first.
 
+Changed since (2027-01-02): a price equal to the security's latest one in Banktivity, on or before
+its date, is not written, so days without a change get no entry. The latest price is read with
+`securities prices` (read-only) and compared within 1e-9, as the CLI does, because Banktivity stores
+binary floats. Pending prices are compared oldest first, each with the one before. If the read
+fails, the price is written anyway. Alternatives dropped: a local file of last prices (misses edits
+made in Banktivity) and a new `banktivity-cli` flag (a change and release in a second repo).
+
 Non-goals: creating securities; the price's valuation date as shown by a
 portal (prices keep the run date, as entered by hand today).
 

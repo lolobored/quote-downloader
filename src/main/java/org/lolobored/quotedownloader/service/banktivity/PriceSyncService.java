@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -16,6 +17,7 @@ import org.lolobored.quotedownloader.model.Quote;
 import org.lolobored.quotedownloader.model.banktivity.ImportResult;
 import org.lolobored.quotedownloader.model.banktivity.PendingPrice;
 import org.lolobored.quotedownloader.model.banktivity.Security;
+import org.lolobored.quotedownloader.model.banktivity.StoredPrice;
 import org.lolobored.quotedownloader.model.banktivity.SyncSummary;
 import org.lolobored.quotedownloader.model.config.Fund;
 import org.lolobored.quotedownloader.model.config.Provider;
@@ -29,6 +31,9 @@ public class PriceSyncService {
 
   static final String OPEN_PROMPT =
       "Banktivity is open — quit it and press Enter to sync prices, or type s to skip: ";
+
+  /** Relative difference below which prices are equal: Banktivity stores them as binary floats. */
+  private static final BigDecimal ROUNDING = new BigDecimal("1e-9");
 
   private final BanktivityCli cli;
   private final PendingPrices pending;
@@ -96,8 +101,9 @@ public class PriceSyncService {
   }
 
   /**
-   * Imports the pending prices and the quotes' prices, one CLI call per symbol. When Banktivity is
-   * open, asks to quit it; prices that can't be imported are saved to the pending file.
+   * Imports the pending prices and the quotes' prices, one CLI call per symbol, leaving out those
+   * equal to the security's latest price at their date. When Banktivity is open, asks to quit it;
+   * prices that can't be imported are saved to the pending file.
    */
   public SyncSummary sync(List<Quote> quotes) {
     // symbol → date → price; pending first so a newly scraped price for the same date wins
@@ -123,7 +129,13 @@ public class PriceSyncService {
     List<PendingPrice> stillPending = new ArrayList<>();
     for (Map.Entry<String, Map<LocalDate, BigDecimal>> entry : bySymbol.entrySet()) {
       String symbol = entry.getKey();
-      Map<LocalDate, BigDecimal> prices = entry.getValue();
+      Map<LocalDate, BigDecimal> prices = changedPrices(symbol, entry.getValue());
+      int same = entry.getValue().size() - prices.size();
+      unchanged += same;
+      if (prices.isEmpty()) {
+        logger.info("Banktivity [{}]: price unchanged, nothing to write", symbol);
+        continue;
+      }
       Attempt attempt = skipped ? Attempt.SKIPPED : importAskingToCloseBanktivity(symbol, prices);
       if (attempt.result() == null) {
         skipped = skipped || attempt.userSkipped();
@@ -138,7 +150,7 @@ public class PriceSyncService {
           symbol,
           attempt.result().imported(),
           attempt.result().updated(),
-          attempt.result().skipped());
+          same + attempt.result().skipped());
     }
     pending.save(stillPending);
     if (!stillPending.isEmpty()) {
@@ -148,6 +160,42 @@ public class PriceSyncService {
           pending.file());
     }
     return new SyncSummary(imported, updated, unchanged, stillPending.size(), notLinked);
+  }
+
+  /**
+   * The prices that differ from the one before them, in Banktivity or earlier in {@code prices}.
+   * All of them when Banktivity's can't be read: a repeated price is better than a lost one.
+   */
+  private Map<LocalDate, BigDecimal> changedPrices(
+      String symbol, Map<LocalDate, BigDecimal> prices) {
+    Map<LocalDate, BigDecimal> changed = new TreeMap<>();
+    StoredPrice previous = null;
+    try {
+      for (Map.Entry<LocalDate, BigDecimal> entry : new TreeMap<>(prices).entrySet()) {
+        LocalDate date = entry.getKey();
+        Optional<StoredPrice> stored = cli.latestPrice(symbol, date);
+        // on the same date the price about to be written replaces Banktivity's
+        if (stored.isPresent()
+            && (previous == null || stored.get().date().isAfter(previous.date()))) {
+          previous = stored.get();
+        }
+        if (previous == null || !samePrice(previous.price(), entry.getValue())) {
+          changed.put(date, entry.getValue());
+          previous = new StoredPrice(date, entry.getValue());
+        }
+      }
+      return changed;
+    } catch (RuntimeException e) {
+      logger.warn(
+          "Could not read the latest price of [{}], writing it even if unchanged: {}",
+          symbol,
+          e.getMessage());
+      return prices;
+    }
+  }
+
+  private static boolean samePrice(BigDecimal a, BigDecimal b) {
+    return a.subtract(b).abs().compareTo(a.abs().max(b.abs()).multiply(ROUNDING)) <= 0;
   }
 
   /** An import's result, or null with whether the user chose to skip the sync. */

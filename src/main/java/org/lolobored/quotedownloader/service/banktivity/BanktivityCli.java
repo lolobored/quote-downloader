@@ -13,11 +13,13 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.lolobored.quotedownloader.model.banktivity.ImportResult;
 import org.lolobored.quotedownloader.model.banktivity.Security;
+import org.lolobored.quotedownloader.model.banktivity.StoredPrice;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -107,6 +109,29 @@ public class BanktivityCli {
               s.path("symbol").asText(), s.path("name").asText(), s.path("currency").asText()));
     }
     return securities;
+  }
+
+  /** The most recent price Banktivity has for a security on or before a date. */
+  public Optional<StoredPrice> latestPrice(String symbol, LocalDate date) {
+    JsonNode prices =
+        call(
+            true,
+            "securities",
+            "prices",
+            "--symbol",
+            symbol,
+            "--end-date",
+            date.toString(),
+            "--limit",
+            "1");
+    if (prices.isEmpty()) {
+      return Optional.empty();
+    }
+    JsonNode latest = prices.get(0);
+    return Optional.of(
+        new StoredPrice(
+            LocalDate.parse(latest.path("date").asText()),
+            new BigDecimal(latest.path("closePrice").asText())));
   }
 
   /** Imports one price per date, replacing the price Banktivity has for a date if it differs. */
